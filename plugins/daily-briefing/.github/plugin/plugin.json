@@ -1,6 +1,6 @@
 {
   "name": "daily-briefing",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Daily Briefing for Microsoft 365: read-only source research, a four-phase briefing with browser-based To Do filing, a read-only daily/weekly agenda and an optional German podcast.",
   "author": {
     "name": "hoffe86",
