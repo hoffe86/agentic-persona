@@ -1,0 +1,203 @@
+"use strict";
+(() => {
+    const token = location.hash.slice(1);
+    history.replaceState(null, "", location.pathname);
+    const $ = (id) => document.getElementById(id);
+    let state = null;
+    let reviewedHash = null;
+    let busy = false;
+
+    async function call(method, route, body) {
+        const response = await fetch(route, {
+            method,
+            headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+            body: body ? JSON.stringify(body) : undefined,
+        });
+        const data = await response.json().catch(() => ({ message: "Unexpected response." }));
+        if (!response.ok) throw new Error(data.message || "Request failed.");
+        return data;
+    }
+
+    function element(tag, props = {}, ...children) {
+        const node = document.createElement(tag);
+        for (const [key, value] of Object.entries(props)) {
+            if (key === "class") node.className = value;
+            else if (key in node) node[key] = value;
+            else node.setAttribute(key, value);
+        }
+        for (const child of children) if (child !== null && child !== undefined) node.append(child);
+        return node;
+    }
+
+    function message(kind, text) {
+        $("messages").replaceChildren(element("p", { class: `message ${kind}` }, text));
+    }
+
+    async function run(task) {
+        if (busy) return;
+        busy = true;
+        document.body.setAttribute("aria-busy", "true");
+        try { await task(); }
+        catch (error) { message("error", error.message); }
+        finally { busy = false; document.body.removeAttribute("aria-busy"); renderStatus(); }
+    }
+
+    function clearPreview() {
+        reviewedHash = null;
+        $("diff").hidden = true;
+    }
+
+    function apply(next) {
+        state = next;
+        renderAll();
+    }
+
+    function edit(keys, op, value) {
+        clearPreview();
+        return run(async () => apply(await call("POST", "/api/edit", { version: state.version, edits: [{ keys, op, value }] })));
+    }
+
+    function defaultLabel(field) {
+        if (field.required) return "required — not set";
+        if (field.hasDefault) return `not set (default ${JSON.stringify(field.default)})`;
+        return "not set (feature off or host default)";
+    }
+
+    function emptyValue(field) {
+        if (field.hasDefault) return field.default;
+        if (field.type === "boolean") return false;
+        if (field.type === "array") return [];
+        if (field.type === "integer") return 0;
+        return field.enum ? field.enum[0] : "";
+    }
+
+    function control(field, id) {
+        const disabled = !field.set;
+        const value = field.set ? field.value : emptyValue(field);
+        if (field.type === "boolean") {
+            const input = element("input", { type: "checkbox", id, checked: value === true, disabled });
+            input.addEventListener("change", () => edit(field.keys, "set", input.checked));
+            return input;
+        }
+        if (field.enum) {
+            const select = element("select", { id, disabled },
+                ...field.enum.map((option) => element("option", { value: option, selected: option === value }, option)));
+            select.addEventListener("change", () => edit(field.keys, "set", select.value));
+            return select;
+        }
+        if (field.type === "array") {
+            const text = Array.isArray(value) ? value.join("\n") : "";
+            const area = element("textarea", { id, rows: Math.min(8, Math.max(2, (Array.isArray(value) ? value.length : 0) + 1)), disabled, spellcheck: false });
+            area.value = text;
+            area.addEventListener("change", () => edit(field.keys, "set",
+                area.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)));
+            return area;
+        }
+        const input = element("input", { id, type: field.type === "integer" ? "number" : "text", disabled, spellcheck: false });
+        if (field.type === "integer") { input.step = "1"; input.min = "0"; }
+        input.value = value ?? "";
+        input.addEventListener("change", () => {
+            if (field.type !== "integer") return edit(field.keys, "set", input.value);
+            const parsed = Number(input.value);
+            if (!Number.isInteger(parsed)) return message("error", `${field.pointer}: enter a whole number.`);
+            return edit(field.keys, "set", parsed);
+        });
+        return input;
+    }
+
+    function renderFields() {
+        const form = $("fields");
+        const groups = new Map();
+        for (const field of state.fields) {
+            const group = field.keys.length > 1 ? field.keys[0] : "general";
+            if (!groups.has(group)) groups.set(group, []);
+            groups.get(group).push(field);
+        }
+        const errorsFor = (pointer) => state.errors.filter((text) => text.startsWith(`${pointer}:`) || text.startsWith(`${pointer}/`));
+        const sets = [...groups].map(([group, fields]) => element("fieldset", {},
+            element("legend", {}, group),
+            ...fields.map((field, index) => {
+                const id = `f-${group}-${index}`;
+                const toggle = element("input", { type: "checkbox", checked: field.set, disabled: field.required && field.set,
+                    title: field.set ? "Remove this setting so the default applies" : "Set this value explicitly" });
+                toggle.setAttribute("aria-label", `Set ${field.pointer}`);
+                toggle.addEventListener("change", () =>
+                    toggle.checked ? edit(field.keys, "set", emptyValue(field)) : edit(field.keys, "unset"));
+                const problems = errorsFor(field.pointer);
+                return element("div", { class: `field${problems.length ? " invalid" : ""}` },
+                    element("div", { class: "field-head" },
+                        toggle,
+                        element("label", { htmlFor: id }, element("code", {}, field.keys.join("."))),
+                        field.set ? null : element("span", { class: "muted" }, defaultLabel(field))),
+                    control(field, id),
+                    field.description ? element("p", { class: "muted help" }, field.description) : null,
+                    ...problems.map((text) => element("p", { class: "message error" }, text)));
+            })));
+        form.replaceChildren(...sets);
+    }
+
+    function renderUnknown() {
+        $("unknown").hidden = state.unknown.length === 0;
+        $("unknown-list").replaceChildren(...state.unknown.map((pointer) => element("li", {}, element("code", {}, pointer))));
+    }
+
+    function renderStatus() {
+        if (!state) return;
+        const parts = [state.exists ? "Loaded from disk" : "New file (not yet created)"];
+        if (state.dirty) parts.push("unsaved changes");
+        if (state.errors.length) parts.push(`${state.errors.length} error(s)`);
+        if (state.warnings.length) parts.push(`${state.warnings.length} warning(s)`);
+        if (state.backup) parts.push(`last backup ${state.backup}`);
+        $("state").textContent = parts.join(" · ");
+        $("save").disabled = busy || !reviewedHash || reviewedHash !== state.hash || state.errors.length > 0 || !state.dirty;
+        $("preview").disabled = busy || Boolean(state.parseError);
+        $("reload").disabled = busy;
+    }
+
+    function renderAll() {
+        $("file").textContent = state.file;
+        if (state.parseError) {
+            message("error", `${state.parseError} Repair the file in a text editor, then reload. The canvas will not overwrite it.`);
+            $("fields").replaceChildren();
+        } else {
+            renderFields();
+            if (state.errors.length) message("error", "Resolve the highlighted validation errors before saving.");
+            else if (state.warnings.length) message("warning", state.warnings.join("\n"));
+            else $("messages").replaceChildren();
+        }
+        renderUnknown();
+        renderStatus();
+    }
+
+    let discardArmed = false;
+    $("reload").addEventListener("click", () => {
+        if (state?.dirty && !discardArmed) {
+            discardArmed = true;
+            $("reload").textContent = "Discard unsaved changes?";
+            message("warning", "Click again to discard unsaved changes and reload from disk.");
+            return;
+        }
+        discardArmed = false;
+        $("reload").textContent = "Reload from disk";
+        clearPreview();
+        run(async () => apply(await call("POST", "/api/discard", { version: state.version })));
+    });
+    $("preview").addEventListener("click", () => run(async () => {
+        const result = await call("POST", "/api/preview", { version: state.version });
+        apply(result);
+        const lines = result.diff.filter((line) => line.kind !== "same");
+        $("diff").hidden = false;
+        $("diff-body").replaceChildren(...(lines.length ? result.diff : [{ kind: "same", text: "No changes." }])
+            .map((line) => element("span", { class: `diff-${line.kind}` },
+                `${line.kind === "add" ? "+ " : line.kind === "remove" ? "- " : "  "}${line.text}\n`)));
+        reviewedHash = lines.length ? result.hash : null;
+    }));
+    $("save").addEventListener("click", () => run(async () => {
+        const saved = await call("POST", "/api/save", { version: state.version, reviewedHash });
+        clearPreview();
+        apply(saved);
+        message("success", saved.backup ? `Saved. Previous file kept as ${saved.backup}.` : "Saved.");
+    }));
+
+    run(async () => apply(await call("GET", "/api/state")));
+})();

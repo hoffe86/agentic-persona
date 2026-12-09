@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Daily Briefing configuration</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>Daily Briefing configuration</h1>
+    <p class="muted">Edits apply to a local draft. Nothing is written until you preview the diff and save. This canvas never runs a briefing, agenda, podcast, To Do or Teams operation.</p>
+    <p class="muted" id="file"></p>
+  </header>
+  <div class="toolbar" role="toolbar" aria-label="Config actions">
+    <button type="button" id="reload">Reload from disk</button>
+    <button type="button" id="preview">Preview diff</button>
+    <button type="button" id="save" disabled>Save</button>
+    <span id="state" class="muted" role="status" aria-live="polite"></span>
+  </div>
+  <section id="messages" aria-live="polite"></section>
+  <section id="diff" hidden>
+    <h2>Pending changes</h2>
+    <pre id="diff-body"></pre>
+  </section>
+  <section id="unknown" hidden>
+    <h2>Unsupported properties (preserved unchanged)</h2>
+    <ul id="unknown-list"></ul>
+  </section>
+  <form id="fields" autocomplete="off"></form>
+</body>
+</html>

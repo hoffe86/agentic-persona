@@ -1,0 +1,87 @@
+{
+  "mode": "dry_run",
+  "microsoft_tenant_id": "00000000-0000-0000-0000-000000000000",
+  "timezone": "Europe/Berlin",
+  "onedrive_web_folder": "https://example.invalid/private-daily-briefing",
+  "scan": {
+    "overlap_hours": 6,
+    "max_days": 30,
+    "first_run_days": 14,
+    "max_bodies_per_run": 200,
+    "calendar_back_days": 7,
+    "calendar_ahead_days": 14
+  },
+  "todo": {
+    "target_list": "Daily Briefing",
+    "evidence_lists": [
+      "Other approved task list"
+    ]
+  },
+  "scope": {
+    "excluded_senders": [
+      "notifications@customer.example.invalid"
+    ],
+    "blocked_domains": [
+      "customer.example.invalid"
+    ]
+  },
+  "mail": {
+    "excluded_folders": [
+      "Deleted Items",
+      "Junk Email"
+    ],
+    "notification_folders": [
+      "Notifications"
+    ],
+    "priority_folders": [
+      "Organisations/Example",
+      "Organisations/Example/*"
+    ],
+    "priority_rule_names": [
+      "Example internal organisation rule"
+    ],
+    "deadline_keywords": [
+      "deadline",
+      "register",
+      "RSVP",
+      "submit",
+      "Frist"
+    ]
+  },
+  "teams": {
+    "channel_scan_teams": [
+      "Example internal team"
+    ],
+    "engagement_team_pattern": "^Example internal engagement ",
+    "mention_sweep": true
+  },
+  "org_radar": {
+    "organisations": [
+      "Example organisation"
+    ]
+  },
+  "decisions": {
+    "expire_working_days": 10,
+    "max_likely_done_per_run": 3,
+    "max_new_per_run": 8
+  },
+  "retention": {
+    "state_items_days": 180,
+    "runs_days": 14
+  },
+  "podcast": {
+    "enabled": true,
+    "speech_approved": false,
+    "speech": {
+      "tenant_id": "11111111-1111-1111-1111-111111111111",
+      "resource_id": "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/example-briefing/providers/Microsoft.CognitiveServices/accounts/example-speech",
+      "region": "germanywestcentral"
+    }
+  },
+  "delivery": {
+    "teams": {
+      "enabled": false,
+      "include_podcast_link": true
+    }
+  }
+}

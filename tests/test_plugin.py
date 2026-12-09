@@ -46,12 +46,30 @@ class PluginContractTests(unittest.TestCase):
         self.assertEqual(manifest["license"], "MIT")
         self.assertEqual(manifest["repository"], "https://github.com/hoffe86/agentic-persona")
 
+    def test_nested_plugins_stay_isolated_from_the_root_persona(self):
+        root_manifest = MANIFEST.read_text(encoding="utf-8")
+        self.assertNotIn("plugins/", root_manifest)
+        for manifest_path in (ROOT / "plugins").glob("*/.github/plugin/plugin.json"):
+            with self.subTest(manifest=manifest_path.relative_to(ROOT).as_posix()):
+                package = manifest_path.parents[2]
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                self.assertEqual(manifest["name"], package.name)
+                self.assertNotEqual(manifest["name"], "agentic-persona")
+                for entries in (manifest.get(k, []) for k in ("agents", "skills", "extensions")):
+                    for entry in entries:
+                        self.assertTrue((package / entry).resolve().is_relative_to(package))
+                names = {p.name for p in package.rglob("*") if p.is_file()}
+                self.assertFalse(names & {"marketplace.json", ".mcp.json", "mcp.json", "hooks.json", "lsp.json"})
+                self.assertFalse(set(manifest) & {"hooks", "mcpServers", "lspServers", "commands"})
+
     def test_only_one_manifest_and_no_marketplace_or_injection_components(self):
+        # Nested packages under plugins/ are separate plugins with their own tests.
         excluded = {".git", ".worktrees", "__pycache__", ".probe"}
         names = {
             p.relative_to(ROOT).as_posix()
             for p in ROOT.rglob("*")
             if p.is_file() and not (set(p.relative_to(ROOT).parts) & excluded)
+            and p.relative_to(ROOT).parts[0] != "plugins"
         }
         self.assertEqual({p for p in names if p.endswith("plugin.json")}, {".github/plugin/plugin.json"})
         self.assertFalse(any("marketplace.json" in p for p in names))

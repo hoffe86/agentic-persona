@@ -1,0 +1,160 @@
+// Per-instance loopback server for the config canvas. Mirrors the hardened
+// pattern used by other canvases: random bearer token in the URL fragment,
+// Host/Origin checks, strict CSP, JSON-only mutations, bounded bodies and a
+// serialized mutation queue. No route ever starts a briefing or external call.
+import { createServer } from "node:http";
+import { randomBytes } from "node:crypto";
+import * as fs from "node:fs/promises";
+import {
+    ConfigError, MAX_BYTES, applyEdits, describeFields, diffLines, digest,
+    readConfig, saveConfig, serialize, unknownPointers, validateConfig,
+} from "./config-io.mjs";
+
+const assets = new Map([
+    ["/", ["index.html", "text/html; charset=utf-8"]],
+    ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
+    ["/style.css", ["style.css", "text/css; charset=utf-8"]],
+]);
+
+// The configuration schema has one source at the plugin root; the extension loads in place.
+export async function loadSchema() {
+    return JSON.parse(await fs.readFile(new URL("../../configuration/config.schema.json", import.meta.url), "utf8"));
+}
+
+// Drafts live only in this process's memory: private config content is never
+// copied into session state or logs.
+export async function createStore(file, schema) {
+    let disk = await readConfig(file);
+    let draft = disk.value ? structuredClone(disk.value) : null;
+    let version = 0;
+    let lastBackup = null;
+    let queue = Promise.resolve();
+
+    const draftText = () => (draft ? serialize(draft) : disk.text);
+
+    function snapshot() {
+        const text = draftText();
+        const validation = draft ? validateConfig(draft, schema) : { errors: [], warnings: [] };
+        return {
+            file, exists: disk.exists, version, parseError: disk.parseError,
+            fields: draft ? describeFields(draft, schema) : [],
+            unknown: draft ? unknownPointers(draft, schema) : [],
+            errors: validation.errors, warnings: validation.warnings,
+            dirty: Boolean(draft) && (!disk.exists || serialize(draft) !== serialize(disk.value)),
+            hash: digest(text), backup: lastBackup,
+        };
+    }
+
+    function mutate(operation, input) {
+        const task = queue.then(async () => {
+            if (!input || input.version !== version)
+                throw new ConfigError("draft_conflict", "Another view changed this draft. Reload before editing.", 409);
+            if (operation === "edit") {
+                if (!draft) throw new ConfigError("parse_error", "Fix the JSON file first, then reload.", 409);
+                draft = applyEdits(draft, input.edits, schema);
+            } else if (operation === "discard") {
+                disk = await readConfig(file);
+                draft = disk.value ? structuredClone(disk.value) : null;
+            } else if (operation === "preview") {
+                return { ...snapshot(), diff: diffLines(disk.exists ? disk.text : "", draftText()) };
+            } else if (operation === "save") {
+                if (!draft) throw new ConfigError("parse_error", "Nothing valid to save.", 409);
+                const text = draftText();
+                if (input.reviewedHash !== digest(text))
+                    throw new ConfigError("preview_changed", "Preview the latest diff before saving.", 409);
+                const { errors } = validateConfig(draft, schema);
+                if (errors.length) throw new ConfigError("invalid", "Resolve validation errors before saving.", 422);
+                const saved = await saveConfig(file, text, disk.exists ? disk.revision : null);
+                lastBackup = saved.backup;
+                disk = await readConfig(file);
+                draft = structuredClone(disk.value);
+            } else throw new ConfigError("not_found", "Unknown operation.", 404);
+            version += 1;
+            return snapshot();
+        });
+        queue = task.then(() => undefined, () => undefined);
+        return task;
+    }
+
+    return {
+        snapshot,
+        mutate,
+        async status() {
+            const current = await readConfig(file);
+            const state = snapshot();
+            const stale = disk.exists !== current.exists ||
+                (disk.exists && (current.revision.hash !== disk.revision.hash || current.revision.mtimeMs !== disk.revision.mtimeMs));
+            return { exists: state.exists, dirty: state.dirty, stale, parseError: state.parseError,
+                errorCount: state.errors.length, warningCount: state.warnings.length, backup: state.backup };
+        },
+    };
+}
+
+async function readBody(req) {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+        size += chunk.length;
+        if (size > MAX_BYTES * 2) throw new ConfigError("request_too_large", "Request too large.", 413);
+        chunks.push(chunk);
+    }
+    try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+    catch { throw new ConfigError("invalid_json", "Expected a JSON body."); }
+}
+
+export async function startServer(store) {
+    const token = randomBytes(32).toString("hex");
+    const cached = new Map(await Promise.all([...assets].map(async ([route, [name, type]]) =>
+        [route, { data: await fs.readFile(new URL(`./${name}`, import.meta.url)), type }])));
+    let origin;
+    const server = createServer(async (req, res) => {
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Referrer-Policy", "no-referrer");
+        res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'");
+        const json = (status, data) => {
+            res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify(data));
+        };
+        try {
+            if (req.headers.host !== new URL(origin).host || (req.headers.origin && req.headers.origin !== origin))
+                throw new ConfigError("forbidden", "Origin rejected.", 403);
+            const url = new URL(req.url, origin);
+            if (req.method === "GET" && cached.has(url.pathname)) {
+                const asset = cached.get(url.pathname);
+                res.writeHead(200, { "Content-Type": asset.type });
+                res.end(asset.data);
+                return;
+            }
+            if (req.headers.authorization !== `Bearer ${token}`)
+                throw new ConfigError("unauthorized", "Reopen the canvas to obtain access.", 401);
+            if (req.method === "GET" && url.pathname === "/api/state") json(200, store.snapshot());
+            else if (req.method === "POST" && /^\/api\/(edit|discard|preview|save)$/.test(url.pathname)) {
+                if (!/^application\/json(;|$)/.test(req.headers["content-type"] ?? ""))
+                    throw new ConfigError("invalid_content_type", "Expected application/json.", 415);
+                json(200, await store.mutate(url.pathname.slice(5), await readBody(req)));
+            } else throw new ConfigError("not_found", "Route not found.", 404);
+        } catch (error) {
+            json(error instanceof ConfigError ? error.status : 500, {
+                error: error instanceof ConfigError ? error.code : "unexpected",
+                message: error instanceof ConfigError ? error.message : "Operation failed. The file on disk was not changed by this request.",
+            });
+        }
+    });
+    server.requestTimeout = 10_000;
+    server.headersTimeout = 10_000;
+    await new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+    });
+    origin = `http://127.0.0.1:${server.address().port}`;
+    return {
+        url: `${origin}/#${token}`,
+        origin,
+        token,
+        async close() {
+            server.closeIdleConnections?.();
+            await new Promise((resolve) => server.close(() => resolve()));
+        },
+    };
+}

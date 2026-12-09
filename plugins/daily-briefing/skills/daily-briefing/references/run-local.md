@@ -1,0 +1,61 @@
+# Daily Briefing - local runner
+
+Run the four-phase Daily Briefing, including its German podcast, in a local
+Copilot desktop app session or a local GitHub Copilot CLI or IDE agent
+session. Scout uses its native template and [hosts/scout.md](hosts/scout.md).
+
+## Host differences
+
+| Host | Rule |
+|---|---|
+| Copilot desktop | An existing local session of the desktop app. Do not create another session. |
+| GitHub Copilot | A local CLI or IDE agent session with file and shell access. Never a GitHub-hosted coding agent or Actions; never publish files, source material or credentials to GitHub. |
+
+## Bindings and preflight
+
+1. Require explicit absolute PLUGIN_ROOT and DATA bindings from the
+   invocation. RULES is `<PLUGIN_ROOT>\skills\daily-briefing\references`.
+   DATA is the private local folder with `config.json`. If a binding is
+   missing, stop with the missing prerequisite. Do not search other plugin
+   copies, checkouts or user folders. Bind `HOST_TEAMS_RELAY` = `off`.
+2. Read `shared-rules.md` and `todo-browser.md` in RULES. Read `config.json`
+   from DATA. Do not print its contents.
+3. Discover the session's connected tool schemas. Map the logical operations
+   in the phase files to them:
+   - Non-To-Do sources: as the source-research skill and its provider
+     reference define. Use the connected paging contract, not Scout's `skip`
+     or `skipToken` unless the schema supports them. A partial page is never
+     a complete list. Do not apply Scout's ID-derived URLs to other IDs.
+   - Read-only WorkIQ ask: a connected read-only ask tool or the configured
+     local WorkIQ command. Never assume Scout's CLI path.
+   - To Do: only `todo-browser.md`.
+   Do not manufacture parameters, fields, links or tenant identity.
+4. Check the signed-in tenant against `config.microsoft_tenant_id`; stop if it
+   cannot be verified. Do not import the Scout template, sign in, change
+   settings, create or change a schedule or broaden permissions during a run.
+5. Require local file reads/writes, PowerShell and Python. Missing To Do
+   prerequisites block To Do; other source gaps follow the shared rules.
+6. Use one runner at a time for a shared DATA directory. Honor `lock.json`,
+   `current-run.json`, run modes and skip status lines across all hosts.
+   Do not start a parallel agenda or podcast job.
+
+## Execute
+
+Read each phase file completely just before running it, in this order:
+
+1. `phase-1-collect.md`
+2. `phase-2-classify.md`
+3. `phase-3-persist-tasks.md`
+4. `phase-4-publish-briefing.md`, `briefing-template.md` and, when Teams
+   delivery is enabled, `teams-delivery.md`
+
+Exchange data only through the defined files. Keep each phase's one-line
+status locally as control flow; do not use prior chat content as source data.
+Phase 4 runs after a failed phase, but an active-run lock means no files may
+be touched. Compaction between completed phases is optional; it never
+replaces reading their persisted inputs.
+
+The final response is phase 4's outcome summary. Return it in the current
+session. The only permitted Teams post is the opt-in self-chat delivery in
+`teams-delivery.md`. Never call upload, publish-to-GitHub or
+automation-management tools.

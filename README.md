@@ -31,6 +31,10 @@ The repository root is the plugin root; `.github/plugin/plugin.json` discovers
 `skills/`. No agents, hooks, MCP servers or automatic instruction injection are
 included.
 
+[`plugins/daily-briefing`](plugins/daily-briefing/README.md) is a separate,
+independently installed plugin (Daily Briefing, Agenda and podcast). It is not
+part of the `agentic-persona` plugin and the root manifest does not load it.
+
 ## Ownership
 
 | Owner | Responsibility |

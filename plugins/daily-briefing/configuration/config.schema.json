@@ -1,0 +1,352 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/hoffe86/agentic-persona/plugins/daily-briefing/configuration/config.schema.json",
+  "title": "Daily Briefing private config.json",
+  "description": "Operational settings in <DATA>\\config.json. Bindings, schedules, credentials and host permissions are not config options. Unknown properties are preserved but unsupported.",
+  "type": "object",
+  "properties": {
+    "mode": {
+      "type": "string",
+      "description": "Run mode: dry_run never writes To Do, sends Teams or calls Speech.",
+      "enum": [
+        "dry_run",
+        "persist"
+      ]
+    },
+    "microsoft_tenant_id": {
+      "type": "string",
+      "description": "Verified Microsoft tenant ID the host must prove before collection.",
+      "minLength": 1
+    },
+    "timezone": {
+      "type": "string",
+      "description": "Timezone identifier understood by the runner for local dates.",
+      "minLength": 1
+    },
+    "onedrive_web_folder": {
+      "type": "string",
+      "description": "Verified https web URL of the synced DATA folder. Omit for local links (local links block Teams delivery).",
+      "pattern": "^https://[^\\s]+$"
+    },
+    "scan": {
+      "type": "object",
+      "description": "Collection windows and body budget.",
+      "properties": {
+        "overlap_hours": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Hours subtracted from a cursor to reread the boundary."
+        },
+        "max_days": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Cursor age in days after which the first-run window is used."
+        },
+        "first_run_days": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Lookback in days without a usable cursor."
+        },
+        "max_bodies_per_run": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum full mail-body reads per run."
+        },
+        "calendar_back_days": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Calendar range start, days before today."
+        },
+        "calendar_ahead_days": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Calendar range end, days after today."
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "overlap_hours",
+        "max_days",
+        "first_run_days",
+        "max_bodies_per_run",
+        "calendar_back_days",
+        "calendar_ahead_days"
+      ]
+    },
+    "todo": {
+      "type": "object",
+      "description": "To Do lists read and written through the browser UI.",
+      "properties": {
+        "target_list": {
+          "type": "string",
+          "description": "The single list for creation, correction and confirmed completion.",
+          "minLength": 1
+        },
+        "evidence_lists": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Read-only lists used as duplicate evidence; [] for none."
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "target_list",
+        "evidence_lists"
+      ]
+    },
+    "scope": {
+      "type": "object",
+      "description": "Scope exclusions that only add restrictions.",
+      "properties": {
+        "excluded_senders": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Full sender addresses to skip; [] for none."
+        },
+        "blocked_domains": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Link domains never opened (for example customer systems). Adds to the tenant boundary, never narrows it.",
+          "default": []
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "excluded_senders"
+      ]
+    },
+    "mail": {
+      "type": "object",
+      "description": "Mail folder tiers and deadline keywords.",
+      "properties": {
+        "excluded_folders": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Folder names to skip."
+        },
+        "notification_folders": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Folder paths read preview-only."
+        },
+        "priority_folders": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Folder paths read fully; '/*' selects subfolders."
+        },
+        "priority_rule_names": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Enabled mail rules whose targets are priority."
+        },
+        "deadline_keywords": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Keywords that select secondary mail for body reads."
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "excluded_folders",
+        "notification_folders",
+        "priority_folders",
+        "priority_rule_names",
+        "deadline_keywords"
+      ]
+    },
+    "teams": {
+      "type": "object",
+      "description": "Teams channel selection (chats are always collected).",
+      "properties": {
+        "channel_scan_teams": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Team names whose channels are scanned."
+        },
+        "engagement_team_pattern": {
+          "type": "string",
+          "description": "Regular expression selecting additional teams by name.",
+          "minLength": 1,
+          "format": "regex"
+        },
+        "mention_sweep": {
+          "type": "boolean",
+          "description": "Run one best-effort sweep for mentions outside the selected teams."
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "channel_scan_teams",
+        "engagement_team_pattern",
+        "mention_sweep"
+      ]
+    },
+    "org_radar": {
+      "type": "object",
+      "description": "Organisations whose news appears in the org radar.",
+      "properties": {
+        "organisations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Organisation names used for org-radar grouping.",
+          "default": []
+        }
+      },
+      "additionalProperties": true
+    },
+    "decisions": {
+      "type": "object",
+      "description": "Decision backlog limits.",
+      "properties": {
+        "expire_working_days": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Working days until an unanswered decision expires."
+        },
+        "max_likely_done_per_run": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Maximum new likely-done decisions per run."
+        },
+        "max_new_per_run": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Maximum new decisions per run."
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "expire_working_days",
+        "max_likely_done_per_run",
+        "max_new_per_run"
+      ]
+    },
+    "retention": {
+      "type": "object",
+      "description": "Retention in days.",
+      "properties": {
+        "state_items_days": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Days to keep closed state items."
+        },
+        "runs_days": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Days to keep run folders without unresolved write journals."
+        }
+      },
+      "additionalProperties": true,
+      "required": [
+        "state_items_days",
+        "runs_days"
+      ]
+    },
+    "podcast": {
+      "type": "object",
+      "description": "Optional German podcast.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Absent means enabled; false is an explicit text-only opt-out.",
+          "default": true
+        },
+        "speech_approved": {
+          "type": "boolean",
+          "description": "Only true approves processing by the configured Speech resource.",
+          "default": false
+        },
+        "speech": {
+          "type": "object",
+          "description": "Non-secret Speech resource identifiers (Entra ID + RBAC, no keys).",
+          "properties": {
+            "tenant_id": {
+              "type": "string",
+              "description": "Entra tenant GUID of the Speech resource.",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+            },
+            "resource_id": {
+              "type": "string",
+              "description": "Azure resource ID of the Speech account.",
+              "pattern": "^/subscriptions/[0-9a-fA-F-]{36}/resourceGroups/[^/]+/providers/Microsoft\\.CognitiveServices/accounts/[^/]+$"
+            },
+            "region": {
+              "type": "string",
+              "description": "Azure region of the Speech resource.",
+              "pattern": "^[a-z][a-z0-9]{1,39}$"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "delivery": {
+      "type": "object",
+      "description": "Optional notification delivery.",
+      "properties": {
+        "teams": {
+          "type": "object",
+          "description": "Opt-in Teams self-chat summary with verified web links. Ignored when the host relays Teams itself.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Post the sanitized summary to the user's own Teams self-chat.",
+              "default": false
+            },
+            "include_podcast_link": {
+              "type": "boolean",
+              "description": "Include a verified podcast web link when audio is ready.",
+              "default": true
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true,
+  "required": [
+    "mode",
+    "microsoft_tenant_id",
+    "timezone",
+    "scan",
+    "todo",
+    "scope",
+    "mail",
+    "teams",
+    "decisions",
+    "retention"
+  ]
+}

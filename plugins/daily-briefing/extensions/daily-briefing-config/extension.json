@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "daily-briefing-config",
+      "displayName": "Daily Briefing configuration",
+      "description": "Optional editor for one bound Daily Briefing DATA config.json: validate, preview the diff and save explicitly. Runs no briefing operations.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["configPath"],
+        "properties": {
+          "configPath": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Absolute path to <DATA>/config.json."
+          }
+        },
+        "additionalProperties": false
+      },
+      "actions": [
+        {
+          "name": "status",
+          "description": "Read-only summary: whether the file exists, has unsaved canvas edits, changed on disk, and how many validation errors and warnings it has. Returns no config values.",
+          "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+          "name": "validate",
+          "description": "Read-only validation of the current canvas draft. Returns JSON-pointer messages without config values.",
+          "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        }
+      ]
+    }
+  ]
+}
