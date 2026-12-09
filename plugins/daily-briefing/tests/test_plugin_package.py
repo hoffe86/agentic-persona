@@ -57,6 +57,16 @@ class ManifestTests(unittest.TestCase):
                 self.assertIn("USE FOR:", description)
                 self.assertIn("DO NOT USE FOR:", description)
 
+    def test_agent_skill_allowlist_matches_all_packaged_skill_folders(self):
+        agent = (PLUGIN / "agents/daily-briefing.agent.md").read_text(encoding="utf-8")
+        allowlist = agent.split("## Skill allowlist\n", 1)[1].split("\n## ", 1)[0]
+        entries = re.findall(r"`skills/([a-z0-9-]+)/SKILL\.md`", allowlist)
+        folders = {p.name for p in (PLUGIN / "skills").iterdir() if p.is_dir()}
+        self.assertEqual(set(entries), folders)
+        self.assertEqual(len(entries), len(folders), "duplicate allowlist entry")
+        for name in entries:
+            self.assertTrue((PLUGIN / "skills" / name / "SKILL.md").is_file(), name)
+
     def test_extension_activation_manifest_matches_declared_canvas(self):
         root = PLUGIN / "extensions/daily-briefing-config"
         manifest = json.loads((root / "extension.json").read_text(encoding="utf-8"))

@@ -21,6 +21,13 @@ installed plugin root (PLUGIN_ROOT). Nothing points into a user profile, a
 source checkout or the `agentic-persona` plugin of this repository, and that
 plugin does not reference this package.
 
+The agent's skill allowlist permits only these four packaged skills, loaded
+directly under the plugin root, including during skill hand-offs. Repository,
+user-scope and other plugins' skills cannot substitute for them. A missing or
+unlisted skill stops the request. This is an instruction-level boundary, not a
+host-enforced restriction. Copilot CLI's native `skills` frontmatter eagerly
+loads skills at startup; it does not restrict skill access.
+
 Installing the plugin activates nothing: there is no schedule, automation,
 connector registration, Teams relay or private configuration in the package.
 The host operator binds PLUGIN_ROOT and DATA, sets tool permissions and, if

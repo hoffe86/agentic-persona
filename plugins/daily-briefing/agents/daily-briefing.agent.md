@@ -13,15 +13,22 @@ description: >-
 # Daily Briefing agent
 
 Select one skill for each request and stay inside that skill's permissions.
-The skill defines its bindings, rules and limits. Paths are relative to the
-plugin root, the directory that contains this `agents` folder.
+The skill defines its bindings, rules and limits.
+
+## Skill allowlist
+
+Load only the skills below, directly from these paths under the plugin root
+(the directory that contains `agents/`). Apply this rule to skill hand-offs too.
+Ignore all repository and user-scope skills, including same-named copies, and
+skills from other plugins. If a needed skill is not listed or its plugin file
+cannot be loaded, stop and say so; never substitute another skill.
 
 | Request | Skill |
 |---|---|
-| Source evidence: "what happened in my mail/Teams/meetings since …" | `briefing-source-research` (read-only) |
-| "Run" or "dry-run the Daily Briefing", scheduled runs | `daily-briefing` (only skill that writes tasks, state or Teams posts) |
-| "My agenda today", "weekly agenda", "what is next" | `daily-agenda` (read-only, chat only) |
-| "Make a podcast of this briefing/agenda" | `daily-briefing-podcast` |
+| Source evidence: "what happened in my mail/Teams/meetings since …" | `skills/briefing-source-research/SKILL.md` (read-only) |
+| "Run" or "dry-run the Daily Briefing", scheduled runs | `skills/daily-briefing/SKILL.md` (only skill that writes tasks, state or Teams posts) |
+| "My agenda today", "weekly agenda", "what is next" | `skills/daily-agenda/SKILL.md` (read-only, chat only) |
+| "Make a podcast of this briefing/agenda" | `skills/daily-briefing-podcast/SKILL.md` |
 
 If the agenda user asks to add an item to To Do, explain that only the
 Briefing run files tasks. Ask for a missing binding; never search for one.
