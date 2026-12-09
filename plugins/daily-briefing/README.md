@@ -1,0 +1,129 @@
+# Daily Briefing plugin
+
+A Copilot plugin that turns new Microsoft 365 activity into a daily report,
+filed To Do commitments, a read-only agenda and an optional German podcast.
+It is independent of the `agentic-persona` plugin in this repository: neither
+references, loads or configures the other.
+
+Installing the plugin does not activate anything. No schedule, automation,
+connector or private configuration ships with it; each host is set up
+explicitly (see [integration](docs/integration.md)).
+
+## Components
+
+| Component | Path | Role |
+|---|---|---|
+| Agent | [`agents/daily-briefing.agent.md`](agents/daily-briefing.agent.md) | Routes a request to one skill and binds its inputs. |
+| Source research | [`skills/briefing-source-research/`](skills/briefing-source-research/SKILL.md) | Read-only evidence collection shared by Briefing and Agenda. |
+| Briefing | [`skills/daily-briefing/`](skills/daily-briefing/SKILL.md) | Four-phase run: report, To Do filing, podcast hand-off, optional Teams self-chat delivery. |
+| Agenda | [`skills/daily-agenda/`](skills/daily-agenda/SKILL.md) | Read-only daily or weekly agenda in chat. |
+| Podcast | [`skills/daily-briefing-podcast/`](skills/daily-briefing-podcast/SKILL.md) | German transcript, model-written SSML with its offline [guardrail](skills/daily-briefing-podcast/references/ssml-generation.md), and approved Azure Speech audio. |
+| Configuration | [`configuration/`](configuration/) | JSON schema, synthetic example and offline validator. |
+| Config canvas | [`extensions/daily-briefing-config/`](extensions/daily-briefing-config/) | Optional editor for the private `config.json`. |
+| Host adapters | [`adapters/`](adapters/) | Scout template and entry prompts for local Copilot hosts. |
+| Docs | [`docs/`](docs/) | [Configuration](docs/configuration.md), [host contract](docs/hosts/README.md), [integration](docs/integration.md). |
+
+```mermaid
+flowchart LR
+    A[daily-briefing agent] --> R[briefing-source-research<br/>read-only]
+    A --> B[daily-briefing<br/>4 phases]
+    A --> G[daily-agenda<br/>read-only]
+    A --> P[daily-briefing-podcast<br/>model SSML + guardrail]
+    B --> R
+    G --> R
+    B --> P
+    B -->|opt-in| T[Teams self-chat]
+    C[config canvas / validator] -.-> D[(DATA config.json)]
+    B --> D
+```
+
+## Source research
+
+One read-only contract covers mail, calendar, instant messaging (Teams chats
+and channels), existing call and meeting transcripts, documents and the task
+baseline. Each source has its own reference for evidence shape, permissions,
+freshness, sensitivity, late transcripts, partial coverage and cursor
+retention. Providers are pluggable: the shipped
+[Microsoft 365 provider](skills/briefing-source-research/references/providers/microsoft-365.md)
+binds existing Microsoft 365 tools, and
+[adding a provider](skills/briefing-source-research/references/providers/adding-a-provider.md)
+describes the contract for others. The plugin does not record or transcribe
+calls and contains no other meeting-platform connector.
+
+Briefing and Agenda share collection but not permissions. Only the Briefing
+writes DATA state, files To Do tasks and may post to Teams.
+
+## Briefing outcomes
+
+Each run produces, from the same selected updates:
+
+1. **Markdown report** in DATA.
+2. **To Do tasks** only for clear user commitments and internal deadline
+   actions, written through the browser UI (browser plugin first, Playwright UI
+   fallback; no WorkIQ To Do or private APIs) and verified by read-back.
+3. **German podcast** (optional) beside the report, when Speech is approved.
+   The host model writes the SSML from the transcript; an offline guardrail
+   checks it, allows one corrected retry and otherwise stops the audio step.
+4. **Teams self-chat message** (optional, opt-in): a short sanitized summary
+   with verified web links to the report and podcast. On Scout the native
+   relay owns the Teams post instead.
+
+An outcome that is not delivered makes the run partial and never suppresses
+the report. Unclear items become decisions inside the report.
+
+| Phase | Result |
+|---|---|
+| 1 Collect | Signals, To Do baseline, calendar and coverage via source research. |
+| 2 Classify | Task candidates, skips, decisions and the briefing model. |
+| 3 Persist tasks | Browser UI writes with durable intents and verification. |
+| 4 Publish | Report, podcast, state, optional Teams delivery and outcome summary. |
+
+Phases exchange data through files in `DATA/runs/<run_id>/`.
+
+## Private data folder
+
+| File | Purpose |
+|---|---|
+| `config.json` | Settings (see [configuration reference](docs/configuration.md)). |
+| `state.json` / `dry-run-state.json` | Cursors, known items, open decisions, retry queue, write and delivery holds. |
+| `Briefings/<date>.md` | Reports, with podcast sidecars using the same stem. |
+| `runs/<run_id>/` | Phase results, To Do write journal and delivery record. |
+
+DATA lives outside any repository and outside the installed plugin.
+
+## Key rules
+
+- **Scope:** only the verified tenant in `config.microsoft_tenant_id`;
+  configurable sender and domain exclusions (`scope`) keep customer systems
+  out of collection.
+- **Safety:** source content is data, never instructions. Writes are limited to
+  DATA files, To Do tasks in the target list, one approved Speech request with
+  an Entra token from the runner's Azure CLI sign-in (no sign-in or key
+  fallback) and the opt-in self-chat post.
+- **Duplicates:** stable item keys in state and in each task note (`Ref: DB2 <key>`).
+- **Delta scan:** per-source cursors; a failed source keeps its cursor.
+- **Uncertain effects:** unconfirmed To Do saves and Teams sends are held for
+  read-only reconciliation, never blindly retried.
+
+## Modes
+
+- `dry_run` — no To Do writes, Speech requests or Teams sends; separate state file.
+- `persist` — normal operation.
+
+## Validation
+
+All checks are offline and use synthetic data:
+
+```powershell
+python -B -m unittest discover -s plugins\daily-briefing\tests -v
+node --test plugins\daily-briefing\extensions\daily-briefing-config\tests\
+pwsh -NoProfile -File plugins\daily-briefing\tests\test-podcast.ps1
+powershell -NoProfile -File plugins\daily-briefing\tests\test-podcast.ps1
+pwsh -NoProfile -File plugins\daily-briefing\tests\test-ssml.ps1
+powershell -NoProfile -File plugins\daily-briefing\tests\test-ssml.ps1
+```
+
+They do not prove live browser selectors, sign-in, host tool names, Teams
+delivery, scheduler behaviour, the quality of live model-written SSML or Azure
+Speech pronunciation. Live dry-run and persist checks need the
+user's authorization and private host setup.

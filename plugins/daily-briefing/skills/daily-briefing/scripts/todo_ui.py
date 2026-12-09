@@ -1,0 +1,241 @@
+"""Fail-closed checks for browser-observed To Do evidence; no browser or network access."""
+
+import argparse
+from datetime import date
+import json
+import re
+import sys
+from pathlib import Path
+
+
+def normalize_title(title):
+    title = re.sub(
+        r"(?: \[(?:high|normal|low)\]| [—-] due \d{4}-\d{2}-\d{2})$",
+        "",
+        title.lower().strip(),
+    )
+    return " ".join("".join(c for c in title if c.isalnum() or c.isspace()).split())
+
+
+def valid_due(value):
+    if value is None:
+        return True
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return False
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
+def stable_identity(task):
+    identity = task.get("id")
+    note = task.get("note")
+    if not isinstance(identity, str) or not isinstance(note, str):
+        return False
+    lines = note.splitlines()
+    match = re.fullmatch(r"Ref: DB2 (\S+)", lines[-1]) if lines else None
+    reference = match[1] if match else None
+    if task.get("ref") != reference:
+        return False
+    return bool(
+        re.fullmatch(r"https://[^\s/?#]+/[^\s]+", identity)
+        or (reference and identity == "ref:" + reference)
+    )
+
+
+def preflight(snapshot):
+    def blocked(reason):
+        return {"allowed": False, "reason": reason, "capacity": 0}
+
+    if not isinstance(snapshot, dict):
+        return blocked("baseline_invalid")
+    if snapshot.get("mode") != "persist" or snapshot.get("config_mode") != "persist":
+        return blocked("dry_run_or_mode_mismatch")
+    if (
+        snapshot.get("account_verified") is not True
+        or not isinstance(snapshot.get("account"), str)
+        or not snapshot["account"].strip()
+    ):
+        return blocked("account_unverified")
+    target_record = snapshot.get("target_list")
+    target = target_record.get("name") if isinstance(target_record, dict) else None
+    if not isinstance(target, str) or not target.strip() or snapshot.get("lists_complete") is not True:
+        return blocked("target_list_unverified")
+    if any(not isinstance(snapshot.get(field), list) for field in ("coverage", "tasks", "evidence_lists")):
+        return blocked("baseline_incomplete")
+    if (
+        any(not isinstance(row, dict) for row in snapshot["coverage"] + snapshot["tasks"])
+        or any(not isinstance(name, str) or not name.strip() for name in snapshot["evidence_lists"])
+    ):
+        return blocked("baseline_invalid")
+    required = {(target, "incomplete"), (target, "completed")}
+    required.update((name, "incomplete") for name in snapshot.get("evidence_lists", []))
+    coverage = snapshot.get("coverage", [])
+    for pair in required:
+        matches = [c for c in coverage if (c.get("list"), c.get("status")) == pair]
+        if len(matches) != 1 or matches[0].get("complete") is not True:
+            return blocked("baseline_incomplete")
+        section = matches[0]
+        count = sum((t.get("list"), t.get("status")) == pair for t in snapshot["tasks"])
+        if (
+            section.get("omissions") is not False
+            or type(section.get("observed_count")) is not int
+            or section["observed_count"] != count
+            or not (
+                (type(section.get("total")) is int and section["total"] == count)
+                or (section.get("total") is None and section.get("end_reached") is True)
+            )
+        ):
+            return blocked("baseline_incomplete")
+    tasks = snapshot.get("tasks", [])
+    identities = set()
+    for task in tasks:
+        identity = (task.get("list"), task.get("id"))
+        if (
+            (task.get("list"), task.get("status")) not in required
+            or not stable_identity(task)
+            or identity in identities
+            or task.get("details_read") is not True
+            or any(field not in task for field in ("title", "due", "importance", "note", "ref"))
+            or task["importance"] not in ("normal", "high")
+            or not valid_due(task["due"])
+            or not isinstance(task["note"], str)
+            or not isinstance(task["title"], str)
+            or not task["title"].strip()
+        ):
+            return blocked("task_details_unverified")
+        identities.add(identity)
+    if snapshot.get("unresolved_journal_error") is True:
+        return blocked("journal_unreadable")
+    open_count = sum(t["list"] == target and t["status"] == "incomplete" for t in tasks)
+    if open_count > 49:
+        return blocked("open_task_ceiling")
+    return {"allowed": True, "reason": None, "capacity": 49 - open_count}
+
+
+def verify(candidate, observed):
+    task = observed.get("task", {})
+    differences = []
+    if (
+        observed.get("account_verified") is not True
+        or not candidate.get("list")
+        or observed.get("target_list", {}).get("name") != candidate["list"]
+        or task.get("list") != candidate["list"]
+    ):
+        differences.append("account_or_list")
+    if (
+        not stable_identity(task)
+        or type(observed.get("match_count")) is not int
+        or observed["match_count"] != 1
+        or task.get("details_read") is not True
+        or task.get("saved") is not True
+        or task.get("reopened") is not True
+        or task.get("status") not in ("incomplete", "completed")
+    ):
+        differences.append("saved_identity")
+    for field in ("title", "due", "importance", "note"):
+        if field not in candidate or field not in task or candidate[field] != task[field]:
+            differences.append(field)
+    if candidate.get("importance") not in ("normal", "high"):
+        differences.append("importance")
+    if not isinstance(candidate.get("title"), str) or not candidate["title"].strip():
+        differences.append("title")
+    if not valid_due(candidate.get("due")):
+        differences.append("due")
+    reference = "Ref: DB2 " + candidate.get("key", "")
+    if not candidate.get("key") or not isinstance(task.get("note"), str):
+        differences.append("ref")
+    elif (
+        not task["note"].splitlines()
+        or task["note"].splitlines()[-1] != reference
+        or task.get("ref") != candidate["key"]
+    ):
+        differences.append("ref")
+    return {"verified": not differences, "differences": differences}
+
+
+def verify_completion(action, observed):
+    task = observed.get("task", {})
+    differences = []
+    if (
+        action.get("user_confirmed") is not True
+        or not action.get("decision_id")
+        or observed.get("account_verified") is not True
+        or not action.get("task_list")
+        or observed.get("target_list", {}).get("name") != action["task_list"]
+        or task.get("list") != action["task_list"]
+    ):
+        differences.append("authority_or_list")
+    if (
+        not stable_identity(task)
+        or type(observed.get("match_count")) is not int
+        or observed["match_count"] != 1
+        or not (
+            (action.get("task_ref") and task.get("ref") == action["task_ref"])
+            or (action.get("task_id") and task.get("id") == action["task_id"])
+        )
+    ):
+        differences.append("exact_identity")
+    if (
+        task.get("details_read") is not True
+        or task.get("saved") is not True
+        or task.get("reopened") is not True
+        or task.get("status") != "completed"
+    ):
+        differences.append("saved_completion")
+    return {"verified": not differences, "differences": differences}
+
+
+def reconcile(candidate, snapshot):
+    """A prior attempt can be confirmed, but absence never permits replay."""
+    if (
+        not preflight(snapshot)["allowed"]
+        or not candidate.get("key")
+        or candidate.get("account") != snapshot["account"]
+    ):
+        return {"outcome": "uncertain", "retry_allowed": False}
+    matches = [
+        task for task in snapshot.get("tasks", [])
+        if task.get("list") == candidate.get("list")
+        and (
+            task.get("ref") == candidate.get("key")
+            or (candidate.get("task_id") and task.get("id") == candidate["task_id"])
+        )
+    ]
+    if len(matches) != 1:
+        return {"outcome": "uncertain", "retry_allowed": False}
+    result = verify(candidate, {**snapshot, "task": matches[0], "match_count": 1})
+    return {
+        "outcome": "created_after_uncertain" if result["verified"] else "needs_review",
+        "retry_allowed": False,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=("preflight", "verify", "verify-completion", "reconcile"))
+    parser.add_argument("first", type=Path)
+    parser.add_argument("second", type=Path, nargs="?")
+    args = parser.parse_args()
+    try:
+        with args.first.open(encoding="utf-8-sig") as file:
+            first = json.load(file)
+        if args.operation == "preflight":
+            result = preflight(first)
+        else:
+            if args.second is None:
+                parser.error("verification and reconciliation require two input files")
+            with args.second.open(encoding="utf-8-sig") as file:
+                second = json.load(file)
+            operation = {"verify": verify, "verify-completion": verify_completion, "reconcile": reconcile}
+            result = operation[args.operation](first, second)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        print("To Do evidence is unreadable or invalid; block writes.", file=sys.stderr)
+        return 2
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
