@@ -1,147 +1,32 @@
 # agentic-persona
 
-Optional personal Copilot tooling with six skills:
+Optional Copilot CLI plugins by [hoffe86](https://github.com/hoffe86). Each
+plugin is a separate package under `plugins/` and installs and loads
+independently. Read the plugin README for components, installation, checks and
+limits.
 
-- **working-style**: communication, collaboration, consent, quality and docs.
-- **development-architecture**: design/API and multi-repo preferences, with
-  platform guidance only for matching Azure, Terraform, SPA and AI technologies.
-- **[microservice-testing](skills/microservice-testing/SKILL.md)**: risk-based test
-  planning, implementation and review for existing services; scoped boundaries,
-  owner preferences and [primary sources](skills/microservice-testing/references/sources.md),
-  without choosing a stack or granting execution rights.
-- **[planning-tool-preferences](skills/planning-tool-preferences/SKILL.md)**:
-  concise tracker-neutral work-item preferences, with an
-  [ADO reference](skills/planning-tool-preferences/references/ado.md) only for
-  Azure DevOps Boards. Solution mappings and item standards remain authoritative;
-  no tracker access or approval is granted.
-- **[coding-style](skills/coding-style/SKILL.md)**: Clean Code and professional
-  craft, with cross-language
-  [Clean Code Developer guidance for all seven grades](skills/coding-style/references/clean-code-developer.md)
-  alongside on-demand C#, Python and TypeScript references.
-  Repository standards and tooling win; no compliance certification, tool
-  installation, architecture changes or reviewer edit rights are granted.
-- **[git-workflow](skills/git-workflow/SKILL.md)**: trunk-based branching, one
-  worktree per repository and feature, branch naming, Conventional Commits,
-  squash-merged PRs, rebasing and SemVer releases. Branch protection and release
-  tooling win; no commit, push, merge or tag permission is granted.
+The root `.github/plugin/plugin.json` is a compatibility entry for existing
+`agentic-persona` installs from the repository root. It loads the same skills
+from `plugins/agentic-persona/skills/` and does not load Daily Briefing. It is
+an alternate entry point, not a second plugin.
 
-The repository is [agentic-persona](https://github.com/hoffe86/agentic-persona);
-the plugin identity is `agentic-persona`.
-The repository root is the plugin root; `.github/plugin/plugin.json` discovers
-`skills/`. No agents, hooks, MCP servers or automatic instruction injection are
-included.
+| Plugin | Location | Purpose | README |
+|---|---|---|---|
+| `agentic-persona` | `plugins/agentic-persona` | Personal working-style, architecture, testing, planning-tool, coding-style and Git workflow skills. Native user instructions are a separate opt-in; installing the plugin does not activate them. | [agentic-persona](plugins/agentic-persona/README.md) |
+| `daily-briefing` | `plugins/daily-briefing` | Microsoft 365 Daily Briefing, read-only agenda and optional German podcast. | [Daily Briefing](plugins/daily-briefing/README.md) |
 
-[`plugins/daily-briefing`](plugins/daily-briefing/README.md) is a separate,
-independently installed plugin (Daily Briefing, Agenda and podcast). It is not
-part of the `agentic-persona` plugin and the root manifest does not load it.
+Install the `agentic-persona` plugin from the shared `agentic-universe`
+catalog or directly from its repository subdirectory, as its
+[installation section](plugins/agentic-persona/README.md#install-from-the-shared-marketplace)
+describes. Host setup for the Daily Briefing plugin is in its
+[host contract](plugins/daily-briefing/docs/hosts/README.md).
 
-## Ownership
-
-| Owner | Responsibility |
-|---|---|
-| Harness, if used | Roles, approvals, safety and evidence |
-| Solution | Technologies, architecture decisions, scoped instructions and check commands |
-| User | Optional preferences and stricter consent |
-
-This package does not require [Agile Agents](https://github.com/hoffe86/agile-agents).
-Personal preferences cannot waive solution constraints, approvals or read-only
-boundaries. Surface conflicts; do not assume universal native prompt precedence.
-
-## Install from the shared marketplace
-
-The shared `agentic-universe` catalog is hosted in
-[Agile Agents](https://github.com/hoffe86/agile-agents). This repository provides
-an independent, optional plugin, not a second catalog or a bundle with core.
-Registering the catalog does not install either plugin.
-
-With approval, register the catalog and install the plugin persistently:
-
-```sh
-copilot plugin marketplace add hoffe86/agile-agents
-copilot plugin install agentic-persona@agentic-universe
-```
-
-If `agentic-universe` is already registered, refresh its catalog with
-`copilot plugin marketplace update agentic-universe` instead of adding it again,
-then run the install command. Catalog refresh does not update installed plugins.
-
-> Registrations and plugin installations under the former
-> `agile-agents-marketplace` name are not migrated automatically to
-> `agentic-universe`.
-
-Alternatively, install directly without the shared catalog:
-
-```sh
-copilot plugin install hoffe86/agentic-persona
-```
-
-## Try locally
-
-For a process-local alternative, use a checkout containing the package.
-From a solution directory:
-
-```sh
-PLUGIN_DIR="/path/to/agentic-persona"
-copilot --no-auto-update --sync-session=off --plugin-dir "$PLUGIN_DIR"
-```
-
-Check the selected runtime's help for supported flags; do not assume support
-across versions or upgrade implicitly. Keep interactive approvals. Ask:
-
-> Invoke working-style using the native skill tool and report its source directory.
-
-Verify the native tool result and loaded source path, not an assistant's claim.
-Duplicate loose skills can mask the source. Custom agents need a native `skill`
-tool grant; skill `allowed-tools` metadata grants nothing.
-
-The mount is process-local. Restart without the flag to remove it. Core and
-personal packages can be mounted independently with repeated `--plugin-dir`.
-This is not persistent activation or an OS sandbox.
-
-## Native user instructions: separate opt-in
-
-Installing or mounting this plugin **does not activate**
-[native/copilot-instructions.md](native/copilot-instructions.md). Skills are
-on-demand; the manifest does not deliver arbitrary always-on instructions.
-
-Only with explicit approval, copy the reviewed native source to
-`$COPILOT_HOME/copilot-instructions.md`, or
-`$HOME/.copilot/copilot-instructions.md` when `COPILOT_HOME` is unset.
-If the file exists, inspect and back it up, then approve a deliberate merge.
-Never overwrite it implicitly. Restart the CLI after changes; inspect discovery
-with `copilot instruction list --json`. Discovery does not guarantee adherence
-or skill invocation.
-
-## Updates and rollback
-
-- For a mount, inspect a newer revision in a separate checkout, run checks, then
-  start a new session pointing at it. Keep the prior checkout for rollback.
-- With approval, use named update/uninstall commands for persistent
-  installations; confirm syntax in the selected runtime's help.
-- Roll back a mount by selecting the prior checkout or omitting the flag.
-  Restore an approved native-instruction copy from its backup with consent.
-- Inventory duplicate copies before activation. Remove only explicitly approved
-  copies with reversible backups; never delete the whole user skills directory.
-  Updates do not authorize changes to native instructions or loose skills.
-
-## Checks and references
-
-No application build or dependencies are required; tests use Python 3.9+ stdlib:
+Run the repository and package checks from the repository root:
 
 ```sh
 python3 -B -m unittest discover -s tests -v
+python3 -B -m unittest discover -s plugins/agentic-persona/tests -v
 git diff --check
 ```
 
-Static tests check packaging, resources, links, scope and consent rules.
-They do not exercise persistent installation, update or uninstallation, or prove
-model behavior.
-
-Package code and authored guidance use the [MIT license](LICENSE). Source
-attribution and third-party ownership qualifications are kept beside the
-affected skills and references.
-
-- [Official plugin reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference)
-- [Finding and installing plugins](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/plugins-finding-installing)
-- [Native instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions)
-- [Configuration directory](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference)
+The package code and authored guidance use the [MIT license](LICENSE).

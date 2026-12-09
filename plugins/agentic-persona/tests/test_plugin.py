@@ -1,4 +1,4 @@
-"""Offline packaging, resource and documentation contracts."""
+"""Offline packaging, resource and documentation contracts for agentic-persona."""
 
 import json
 from pathlib import Path
@@ -7,11 +7,13 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+REPO = ROOT.parents[1]
 SKILLS = {
     "working-style", "development-architecture", "microservice-testing",
     "planning-tool-preferences", "coding-style", "git-workflow",
 }
 MANIFEST = ROOT / ".github/plugin/plugin.json"
+PERSONA_README = ROOT / "README.md"
 
 
 def read(relative):
@@ -19,13 +21,13 @@ def read(relative):
 
 
 def assert_local_links(test, source):
-    """Reject missing resources, path escapes and missing Markdown anchors."""
+    """Reject missing resources, repository escapes and missing Markdown anchors."""
     for link in re.findall(r"\[[^\]]+\]\(([^)]+)\)", source.read_text(encoding="utf-8")):
         if "://" in link:
             continue
         path, _, anchor = link.partition("#")
         target = (source.parent / path).resolve()
-        test.assertTrue(target.is_relative_to(ROOT), f"Escaping link: {link}")
+        test.assertTrue(target.is_relative_to(REPO), f"Escaping link: {link}")
         test.assertTrue(target.is_file(), f"Missing link: {link}")
         if anchor:
             headings = re.findall(r"^#+ (.+)$", target.read_text(encoding="utf-8"), re.M)
@@ -46,38 +48,21 @@ class PluginContractTests(unittest.TestCase):
         self.assertEqual(manifest["license"], "MIT")
         self.assertEqual(manifest["repository"], "https://github.com/hoffe86/agentic-persona")
 
-    def test_nested_plugins_stay_isolated_from_the_root_persona(self):
-        root_manifest = MANIFEST.read_text(encoding="utf-8")
-        self.assertNotIn("plugins/", root_manifest)
-        for manifest_path in (ROOT / "plugins").glob("*/.github/plugin/plugin.json"):
-            with self.subTest(manifest=manifest_path.relative_to(ROOT).as_posix()):
-                package = manifest_path.parents[2]
-                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-                self.assertEqual(manifest["name"], package.name)
-                self.assertNotEqual(manifest["name"], "agentic-persona")
-                for entries in (manifest.get(k, []) for k in ("agents", "skills", "extensions")):
-                    for entry in entries:
-                        self.assertTrue((package / entry).resolve().is_relative_to(package))
-                names = {p.name for p in package.rglob("*") if p.is_file()}
-                self.assertFalse(names & {"marketplace.json", ".mcp.json", "mcp.json", "hooks.json", "lsp.json"})
-                self.assertFalse(set(manifest) & {"hooks", "mcpServers", "lspServers", "commands"})
-
-    def test_only_one_manifest_and_no_marketplace_or_injection_components(self):
-        # Nested packages under plugins/ are separate plugins with their own tests.
-        excluded = {".git", ".worktrees", "__pycache__", ".probe"}
+    def test_package_has_one_manifest_and_no_marketplace_or_injection_components(self):
+        excluded = {"__pycache__"}
         names = {
             p.relative_to(ROOT).as_posix()
             for p in ROOT.rglob("*")
             if p.is_file() and not (set(p.relative_to(ROOT).parts) & excluded)
-            and p.relative_to(ROOT).parts[0] != "plugins"
         }
         self.assertEqual({p for p in names if p.endswith("plugin.json")}, {".github/plugin/plugin.json"})
         self.assertFalse(any("marketplace.json" in p for p in names))
         self.assertFalse(any(
-            set(Path(p).parts) & {"hooks", "agents", "commands", "com.github.copilot"}
+            set(Path(p).parts) & {"hooks", "agents", "commands", "extensions", "com.github.copilot"}
             or Path(p).name in {".mcp.json", "mcp.json", "hooks.json", "lsp.json"}
             for p in names
         ))
+        self.assertNotIn("..", MANIFEST.read_text(encoding="utf-8"))
 
     def test_exactly_the_six_selected_skills_and_required_resources(self):
         self.assertEqual(
@@ -121,7 +106,7 @@ class PluginContractTests(unittest.TestCase):
                 self.assertGreater(len(text.split("---\n", 2)[2].split()), 200)
 
     def test_all_relative_documentation_and_skill_links_resolve(self):
-        paths = [ROOT / "README.md"]
+        paths = [PERSONA_README]
         paths += list((ROOT / "skills").rglob("*.md"))
         for path in paths:
             with self.subTest(path=path.relative_to(ROOT)):
@@ -165,8 +150,9 @@ class PluginContractTests(unittest.TestCase):
         self.assertLess(len(text.split()), 180)
         self.assertIn("native skill tool", text)
         self.assertIn("do not install anything implicitly", text)
-        self.assertFalse((ROOT / "copilot-instructions.md").exists())
-        self.assertFalse((ROOT / ".github/copilot-instructions.md").exists())
+        for base in (ROOT, REPO):
+            self.assertFalse((base / "copilot-instructions.md").exists())
+            self.assertFalse((base / ".github/copilot-instructions.md").exists())
         self.assertNotIn("native/", read(".github/plugin/plugin.json"))
         self.assertIn("does not activate", read("README.md"))
 
@@ -201,7 +187,7 @@ class PluginContractTests(unittest.TestCase):
         self.assertIn("not a general deployment recipe", architecture)
 
     def test_guidance_has_no_migration_log_or_personal_absolute_setup_path(self):
-        for path in list((ROOT / "skills").rglob("*.md")) + [ROOT / "README.md"]:
+        for path in list((ROOT / "skills").rglob("*.md")) + [PERSONA_README]:
             with self.subTest(path=path.relative_to(ROOT)):
                 text = path.read_text(encoding="utf-8")
                 self.assertNotIn("/Users/", text)
@@ -218,7 +204,7 @@ class PluginContractTests(unittest.TestCase):
         self.assertIn("agentic-persona", text)
 
     def test_text_artifacts_have_no_trailing_whitespace_and_end_with_newline(self):
-        paths = [ROOT / "README.md", MANIFEST]
+        paths = [PERSONA_README, MANIFEST]
         paths += list((ROOT / "skills").rglob("*.md"))
         paths += list((ROOT / "skills").rglob("*.json"))
         paths += list((ROOT / "native").glob("*.md"))

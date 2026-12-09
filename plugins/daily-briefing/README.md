@@ -2,7 +2,7 @@
 
 A Copilot plugin that turns new Microsoft 365 activity into a daily report,
 filed To Do commitments, a read-only agenda and an optional German podcast.
-It is independent of the root persona plugin in this repository: neither
+It is independent of the `agentic-persona` plugin in this repository: neither
 references, loads or configures the other.
 
 Installing the plugin does not activate anything. No schedule, automation,

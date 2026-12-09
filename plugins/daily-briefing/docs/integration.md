@@ -18,7 +18,7 @@ manifest (`.github/plugin/plugin.json`) declares three relative locations:
 
 All references between agent, skills, scripts and adapters are relative to the
 installed plugin root (PLUGIN_ROOT). Nothing points into a user profile, a
-source checkout or the root persona plugin of this repository, and the root
+source checkout or the `agentic-persona` plugin of this repository, and that
 plugin does not reference this package.
 
 Installing the plugin activates nothing: there is no schedule, automation,

@@ -9,6 +9,6 @@
   "repository": "https://github.com/hoffe86/agentic-persona",
   "license": "MIT",
   "skills": [
-    "skills/"
+    "plugins/agentic-persona/skills/"
   ]
 }
