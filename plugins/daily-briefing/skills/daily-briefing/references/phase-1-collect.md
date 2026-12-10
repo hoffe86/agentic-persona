@@ -58,7 +58,7 @@ Do not apply the answers here. Save `collect/decisions.json`.
 Blocks 6–11 call the read-only [briefing-source-research](../../briefing-source-research/SKILL.md)
 skill and follow its evidence rules. On Copilot, use this plugin's skill
 content from context, not a file read. Stop if it is missing or its source
-is unclear. Scout uses its file-based adapter. Pass the identity with
+is unclear. Pass the identity with
 `connection_trust: "user_managed"` and the exact signed-in account identifier
 (or `null` if unavailable), plus `config.microsoft_tenant_id` for explicit
 source filtering, not authentication proof. Keep the returned identity in

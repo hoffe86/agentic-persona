@@ -20,11 +20,11 @@ explicitly (see [integration](docs/integration.md)).
 | Podcast | [`skills/daily-briefing-podcast/`](skills/daily-briefing-podcast/SKILL.md) | German transcript, model-written SSML with its offline [guardrail](skills/daily-briefing-podcast/references/ssml-generation.md), and approved Azure Speech audio. |
 | Configuration | [`configuration/`](configuration/) | JSON schema, synthetic example and offline validator. |
 | Config canvas | [`extensions/daily-briefing-config/`](extensions/daily-briefing-config/) | Optional editor for the private `config.json`. |
-| Host adapters | [`adapters/`](adapters/) | Scout template and entry prompts for local Copilot hosts. |
+| Local runner | [`run-local.md`](skills/daily-briefing/references/run-local.md) | Entry point for local Copilot hosts. |
 | Docs | [`docs/`](docs/) | [Configuration](docs/configuration.md), [host contract](docs/hosts/README.md), [integration](docs/integration.md). |
 
 On Copilot, the agent's native `skills` field preloads its four skills.
-Callers supply DATA and HOST_TEAMS_RELAY. Resource paths come from the loaded
+Callers supply DATA. Resource paths come from the loaded
 skill's base directory, not a caller-supplied plugin path.
 
 ```mermaid
@@ -69,8 +69,7 @@ Each run produces, from the same selected updates:
    The host model writes the SSML from the transcript; an offline guardrail
    checks it, allows one corrected retry and otherwise stops the audio step.
 4. **Teams self-chat message** (optional, opt-in): a short sanitized summary
-   with verified web links to the report and podcast. On Scout the native
-   relay owns the Teams post instead.
+   with verified web links to the report and podcast.
 
 An outcome that is not delivered makes the run partial and never suppresses
 the report. Unclear items become decisions inside the report.

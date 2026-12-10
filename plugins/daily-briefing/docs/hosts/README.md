@@ -1,7 +1,7 @@
 # Common local host contract
 
-The shared four-phase workflow uses file-based references. On Copilot, the
-agent's native `skills` field preloads skill content. Scout uses its file-based adapter.
+The shared four-phase workflow uses file-based references. The Copilot
+agent's native `skills` field preloads skill content.
 Each host still needs its own scheduler, Microsoft 365 connection and local
 execution permissions. "Copilot desktop" here means the desktop app specified
 by the user, not Microsoft 365 Copilot or the consumer Microsoft Copilot service.
@@ -11,13 +11,11 @@ GitHub Copilot below means a local agent session with shell and file access.
 
 | Host | Entry point | Scheduling and delivery |
 |---|---|---|
-| [Scout](scout.md) | Native template [automation.json](../../adapters/scout/automation.json), four ordered steps. | User-chosen schedule; Scout's native `teamsNotify` relay is the only Teams post (`HOST_TEAMS_RELAY = on`). Shipped disabled. |
 | [Copilot desktop app](local.md) | [run-local.md](../../skills/daily-briefing/references/run-local.md) in an existing local session. | The host's recurring automation if the user configures one; results in that session; optional plugin self-chat delivery. |
 | [GitHub Copilot](local.md) | [run-local.md](../../skills/daily-briefing/references/run-local.md) in a local CLI or IDE agent session. | A supported local scheduler; results in private local files and the session; optional plugin self-chat delivery. |
 
-Do not import the Scout template into another host, copy its permissions, or
-assume tool names match. GitHub-hosted coding agents and Actions are not local
-hosts: private briefing state, source material and Speech credentials never go
+Do not assume tool names match between hosts. GitHub-hosted coding agents and
+Actions are not local hosts: private briefing state, source material and Speech credentials never go
 to a repository or public CI.
 
 Both local Copilot hosts call the same
@@ -30,12 +28,11 @@ and the podcast skill. There are no host-specific copies of selection or task ru
 
 | Binding | Value |
 |---|---|
-| `PLUGIN_ROOT` | Copilot: derived from the Briefing skill's harness base directory (its grandparent). Scout: installed path supplied at setup. |
+| `SKILL` | The Briefing skill's harness-provided base directory. |
 | `RULES` | The `references` folder under the loaded Briefing skill. |
 | `DATA` | Private local directory outside git that holds `config.json`, state, runs and the lock. |
-| `HOST_TEAMS_RELAY` | `on` only when the host itself relays the run summary to Teams (Scout); otherwise `off`. |
 
-Copilot callers supply only DATA and HOST_TEAMS_RELAY. They do not pass an
+Copilot callers supply only DATA. They do not pass an
 installed plugin path.
 
 Scheduling happens in the host's own UI or tools during setup, never during a
@@ -48,12 +45,13 @@ optional config canvas. Bindings and host scheduling are not JSON properties.
 
 ## Teams delivery ownership
 
-Exactly one component may post a run's Teams message:
-
-| Host | Owner | Plugin `delivery.teams.enabled` |
-|---|---|---|
-| Scout with `teamsNotify` | Scout's native relay of the step summary. | With `HOST_TEAMS_RELAY = on` phase 4 never posts; an enabled setting records `blocked` (`duplicate_owner`). |
-| Copilot desktop, GitHub Copilot | The plugin's opt-in [self-chat delivery](../../skills/daily-briefing/references/teams-delivery.md). | Must be `true`; requires a supported Teams chat tool on the same exact signed-in WorkIQ account and a self-chat URL matching `config.microsoft_tenant_id`. No connection tenant proof is required. |
+The plugin's opt-in
+[self-chat delivery](../../skills/daily-briefing/references/teams-delivery.md)
+is the only supported Teams path. `delivery.teams.enabled` must be `true`.
+It requires a supported Teams chat tool on the same exact signed-in WorkIQ
+account and a self-chat URL matching `config.microsoft_tenant_id`.
+No connection tenant proof is required. Do not configure a separate host relay;
+a known duplicate sender blocks posting with `duplicate_owner`.
 
 Self-chat delivery posts a short sanitized summary with verified web links only;
 [teams-delivery.md](../../skills/daily-briefing/references/teams-delivery.md)
@@ -63,10 +61,8 @@ checked on the installed host.
 
 ## Tool mapping contract
 
-The phase files use Scout's `workiq_*` names as logical operations. Each host
-maps them to its connected tools at run time: Scout through its
-[runtime rules](../../skills/daily-briefing/references/hosts/scout.md), local
-hosts through the [local runner](../../skills/daily-briefing/references/run-local.md).
+The [local runner](../../skills/daily-briefing/references/run-local.md) maps
+logical source operations to connected tool schemas at run time.
 Connected WorkIQ may expose a generic `call_function`, and Agent 365 MCP tools
 may supply typed reads. Unattended execution needs permissions granted during
 setup, without blanket approval of mail or calendar writes or arbitrary
@@ -211,7 +207,7 @@ they reuse the same `onedrive_web_folder` mapping and web links.
 
 ## Evidence and runtime verification
 
-The plugin contains a Scout native template and shared local entry prompts,
+The plugin contains a shared local runner and entry prompts,
 not captured successful runs on any host. Offline checks cover the prompt
 wiring, JSON shape, config validator, delivery record helper, config canvas and audio
 helpers using synthetic data, a mocked Azure CLI and mocked HTTP. They do not

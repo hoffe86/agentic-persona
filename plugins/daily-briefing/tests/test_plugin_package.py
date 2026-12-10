@@ -98,12 +98,10 @@ class DocumentationTests(unittest.TestCase):
             PLUGIN / "skills/briefing-source-research/SKILL.md",
             PLUGIN / "skills/daily-agenda/SKILL.md",
             *(rules / name for name in (
-                "shared-rules.md", "run-local.md", "hosts/scout.md", "todo-browser.md",
+                "shared-rules.md", "run-local.md", "todo-browser.md",
             )),
         ]
-        scout = json.loads((PLUGIN / "adapters/scout/automation.json").read_text(encoding="utf-8"))
         instructions = {str(p.relative_to(PLUGIN)): p.read_text(encoding="utf-8") for p in entry_points}
-        instructions["Scout collection prompt"] = scout["steps"][0]["prompt"]
         for name, text in instructions.items():
             with self.subTest(entry=name):
                 normalized = " ".join(text.lower().split())
@@ -200,11 +198,40 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("Test-BriefingSsmlFile.ps1", ssml)
         for script in ("ssml-tools.ps1", "Test-BriefingSsmlFile.ps1"):
             self.assertTrue((podcast_root / "scripts" / script).is_file(), script)
-        scout = json.loads((PLUGIN / "adapters/scout/automation.json").read_text(encoding="utf-8-sig"))
-        self.assertIn(r"daily-briefing-podcast\references\ssml-generation.md", scout["steps"][3]["prompt"])
+        publish = (PLUGIN / "skills/daily-briefing/references/phase-4-publish-briefing.md").read_text(encoding="utf-8")
+        self.assertIn("../../daily-briefing-podcast/SKILL.md", publish)
+        self.assertIn("content from context", publish)
         for path in files(include_self=False):
             with self.subTest(path=path.relative_to(PLUGIN)):
                 self.assertNotIn("skills/ssml-generation", path.read_text(encoding="utf-8-sig").replace("\\", "/"))
+
+    def test_local_hosts_use_harness_paths_without_adapter_bindings(self):
+        skill_root = PLUGIN / "skills/daily-briefing"
+        skill = (skill_root / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn(r"SKILL\references", skill)
+        validator = re.search(r'python "<SKILL>\\([^"]+)" "<DATA>\\config.json"', skill)
+        self.assertIsNotNone(validator)
+        self.assertEqual((skill_root / validator[1].replace("\\", "/")).resolve(),
+                         PLUGIN / "configuration/validate_config.py")
+        self.assertEqual({p.name for p in (PLUGIN / "docs/hosts").glob("*.md")},
+                         {"README.md", "local.md"})
+        self.assertFalse(any(p.is_file() for p in (PLUGIN / "adapters").rglob("*")))
+        for path in files({".md", ".json"}):
+            with self.subTest(path=path.relative_to(PLUGIN)):
+                text = path.read_text(encoding="utf-8")
+                self.assertNotIn("PLUGIN_ROOT", text)
+                self.assertNotIn("HOST_TEAMS_RELAY", text)
+                self.assertNotIn("teamsNotify", text)
+
+    def test_local_delivery_keeps_single_owner_and_write_guards(self):
+        rules = PLUGIN / "skills/daily-briefing/references"
+        delivery = (rules / "teams-delivery.md").read_text(encoding="utf-8")
+        for guard in ("duplicate_owner", "self_chat_unverified", "intent",
+                      "config.delivery.teams.enabled", "Effective mode is `persist`",
+                      "uncertain", "Never re-send an earlier"):
+            self.assertIn(guard, delivery)
+        runner = (rules / "run-local.md").read_text(encoding="utf-8")
+        self.assertIn("The only permitted Teams post is the opt-in self-chat delivery", runner)
 
     def test_text_files_have_no_trailing_whitespace_and_end_with_newline(self):
         for path in files():

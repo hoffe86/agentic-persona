@@ -1,15 +1,14 @@
 # Provider: Microsoft 365
 
 The implemented provider. Category references use logical operations; this
-file maps them to the Microsoft 365 tool families that hosts expose. Discover
-the connected schemas at run time. Parameters and paging below are facts about
-the named tools, not a schema for another connector.
+file maps them to the Microsoft 365 tool families that Copilot hosts expose.
+Discover the connected schemas at run time. Tool names, supported fields,
+filters and paging belong to the connected provider, not to this reference.
 
 ## Tool families
 
 | Family | Where | Notes |
 |---|---|---|
-| Scout built-in `workiq_*` tools | Scout | Direct typed tools. Connection status via `m_m365_status`; exact signed-in account via supported account metadata. No tenant proof prerequisite. |
 | Connected WorkIQ MCP | Copilot hosts | Operation discovery plus a generic `call_function`; inspect the actual schema and returned fields first. |
 | Agent 365 MCP tools | Copilot hosts | Typed reads where connected. Use only read operations. |
 | Read-only WorkIQ ask | Any host | A connected ask tool, or a local WorkIQ command configured and verified by the user during setup. Never assume a profile-local path. |
@@ -33,35 +32,37 @@ systems and blocked domains remain out of scope without tenant metadata.
 
 ## Logical operation map
 
-| Category operation | Scout tool |
+| Category operation | Required read capability |
 |---|---|
-| Mail rules, folders | `workiq_list_message_rules`, `workiq_list_mail_folders` (`recursive: true`, `folder` for children) |
-| Mail list, get, thread search | `workiq_list_emails`, `workiq_get_email`, `workiq_search_emails` |
-| Calendar events | `workiq_list_events` |
-| Chats, chat messages | `workiq_list_chats`, `workiq_list_chat_messages` |
-| Teams, channels, posts | `workiq_list_teams`, `workiq_list_channels`, `workiq_list_channel_messages` (`expand: replies`) |
-| Meetings, transcripts | `workiq_list_meetings`, `workiq_list_meeting_transcripts`, `workiq_get_meeting_transcript` (`format: segments`) |
+| Mail rules, folders | List rules and folder hierarchy, including child folders. |
+| Mail list, get, thread search | List/search messages in the window; read bodies and sensitivity metadata. |
+| Calendar events | List events in the absolute range with response or show-as metadata. |
+| Chats, chat messages | List chats and recent activity; read messages changed in the window. |
+| Teams, channels, posts | List teams and channels; read posts and replies changed in the window. |
+| Meetings, transcripts | List meetings and existing transcripts; read all transcript segments with speaker attribution. |
 | Documents, mention sweep | Read-only WorkIQ ask |
-| File metadata for web links | `workiq_list_files`, `workiq_search_files` or another connected metadata read that returns `webUrl` |
+| File metadata for web links | Read item metadata that returns the actual `webUrl`. |
 
-## Tool facts
+## Result mapping
 
-| Tool | Facts |
-|---|---|
-| `workiq_list_emails` | Returns id, subject, from, to, date and preview. Page with `limit: 50` and `skip` until a page has fewer than 50. Use `startDate`, `endDate` and `orderBy: "receivedDateTime asc"`. There is no `webLink`, `conversationId` or `internetMessageId`. |
-| `workiq_get_email` | Returns subject, from, to, cc, date and body. Use `bodyContentType: "text"`. Do not use `select`: it can make the body empty. `includeHeaders: true` adds `msip_labels`, `Message-ID`, `In-Reply-To` and `References`. There is no `uniqueBody`: ignore text after the first quoted header line ("From:", "Von:", "-----Original Message-----"). |
-| Mail link | `https://outlook.office.com/mail/inbox/id/<URL-encoded message id>` |
-| Mail thread | Search with `workiq_search_emails` and the subject without "RE:", "AW:", "WG:" or "FW:". |
-| `workiq_list_events` | Returns id, subject, start, end, organizer, location, isAllDay, isCancelled, showAs, seriesMasterId, preview and attendees. Page with `limit: 50` and `query.skip`. The user's response is unavailable: a non-cancelled event with `showAs` busy, oof or workingElsewhere counts as accepted. |
-| `workiq_list_chats` | `expand: lastMessagePreview`, `orderBy: lastMessagePreview/createdDateTime desc`, page with `skipToken`. Tenant ID appears in the chat `webUrl`. |
-| `workiq_list_chat_messages` | `orderBy: lastModifiedDateTime desc`, `filter: lastModifiedDateTime gt <since in UTC>`. |
-| Teams message link | If no link is returned: `https://teams.microsoft.com/l/message/<URL-encoded chat id>/<message id>`. |
-| `workiq_list_meetings` | Use `limit: 50`. |
-| `workiq_get_meeting_transcript` | `format: segments`; follow `nextSegmentIndex` to the end. |
-
-Other hosts normalize their results to the same evidence. Do not apply the
-Scout ID-derived URLs to another connector's IDs without evidence that the IDs
-have the same format.
+1. Follow only the connected tool's declared filters, sort order and
+   continuation contract. Read every page and transcript segment before
+   claiming completeness. Record unsupported operations or missing fields as
+   coverage gaps, not empty results.
+2. Normalize returned IDs, timestamps, account identifiers, sensitivity and
+   links to the category's evidence shape. Prefer returned deep links.
+   Construct no URL unless the connected provider documents the returned ID
+   format and URL rule; otherwise retain `null`.
+3. Use current-message body text when exposed. Otherwise exclude quoted mail
+   history after a returned reply boundary or quoted header. Use returned
+   conversation IDs or message headers to find a thread; if unavailable,
+   search the subject without reply/forward prefixes.
+4. Request sensitivity metadata and headers only through supported fields.
+   Unavailable sensitivity stays `unknown` and cannot clear source text for
+   quoting or speech.
+5. Use the user's calendar response when returned. Otherwise follow the
+   [calendar response semantics](../calendar.md). Missing show-as metadata
+   cannot establish acceptance.
 
 ## Write tools
 

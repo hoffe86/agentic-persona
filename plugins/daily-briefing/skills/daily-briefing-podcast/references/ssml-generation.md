@@ -1,7 +1,7 @@
 # SSML generation
 
-The model that runs the briefing (Scout, Copilot desktop or the GitHub Copilot
-agent) writes the podcast SSML itself. This reference of the
+The model that runs the briefing in Copilot desktop or the GitHub Copilot
+agent writes the podcast SSML itself. This reference of the
 [podcast skill](../SKILL.md) is its instruction set. No template, regex
 converter, extra model API, key or Azure inference resource is involved.
 Deterministic code only checks the model output.

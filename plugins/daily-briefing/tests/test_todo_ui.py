@@ -197,21 +197,17 @@ class EvidenceTests(unittest.TestCase):
 
 class ContractTests(unittest.TestCase):
     def test_all_consumers_load_browser_contract_and_keep_other_workiq_sources(self):
-        definition = json.loads((PLUGIN / "adapters" / "scout" / "automation.json").read_text(encoding="utf-8-sig"))
-        for index in (0, 2):
-            self.assertIn("todo-browser.md", definition["steps"][index]["prompt"])
-            self.assertNotIn("Never use the browser", definition["steps"][index]["prompt"])
-        self.assertFalse(definition["enabled"])
-        self.assertFalse(definition["permissions"]["servers"]["playwright"]["enabled"])
-        self.assertTrue(definition["permissions"]["tools"]["tool:workiq_list_emails"])
-        self.assertTrue(definition["permissions"]["tools"]["tool:workiq_list_chat_messages"])
-        for name, enabled in definition["permissions"]["tools"].items():
-            if "task" in name:
-                self.assertFalse(enabled, name)
-        scout_rules = (RULES / "hosts" / "scout.md").read_text(encoding="utf-8-sig")
-        self.assertIn("todo-browser.md", scout_rules)
-        self.assertIn("Playwright", scout_rules)
-        self.assertIn("todo-browser.md", (RULES / "run-local.md").read_text(encoding="utf-8-sig"))
+        for name in ("run-local.md", "phase-1-collect.md", "phase-3-persist-tasks.md"):
+            text = (RULES / name).read_text(encoding="utf-8-sig")
+            self.assertIn("todo-browser.md", text)
+            self.assertNotIn("Never use the browser", text)
+        shared = (RULES / "shared-rules.md").read_text(encoding="utf-8-sig")
+        self.assertIn("mapped read tools and read-only WorkIQ ask for non-To-Do sources", shared)
+        self.assertIn("Never use:", shared)
+        self.assertIn("WorkIQ To Do tools", shared)
+        browser = (RULES / "todo-browser.md").read_text(encoding="utf-8-sig")
+        self.assertIn("Playwright", browser)
+        self.assertIn("Never grant permissions or alter browser/headless settings", browser)
 
     def test_uncertain_outcomes_are_held_not_reported_filed_or_retried(self):
         persist = (RULES / "phase-3-persist-tasks.md").read_text(encoding="utf-8-sig")

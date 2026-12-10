@@ -12,16 +12,15 @@ All of these must be true; otherwise record the status shown and do not post.
 | Condition | Otherwise |
 |---|---|
 | `config.delivery.teams.enabled` is `true` | `disabled` |
-| `HOST_TEAMS_RELAY` is bound and `off` | `blocked`, reason `duplicate_owner` |
+| No other sender is known to be active for this run | `blocked`, reason `duplicate_owner` |
 | Effective mode is `persist` | `dry_run` (message built and recorded, never sent) |
 | The briefing file of this run exists | `skipped`, reason `no_report` |
 | A connected tool can read chats, read file metadata and send a chat message | `blocked`, reason `tool_unavailable` |
 | The self-chat is resolved and verified | `blocked`, reason `self_chat_unverified` |
 | The report has a verified web link | `blocked`, reason `link_unverified` |
 
-The host's native relay and this delivery never both run. Scout's template
-keeps `teamsNotify` as the relay with `HOST_TEAMS_RELAY` = `on`; a host that
-uses this delivery sets its relay off.
+This is the only supported Teams delivery path. Do not configure a separate
+host relay. No extra host binding is required to enable this opt-in path.
 
 ## Self-chat verification
 

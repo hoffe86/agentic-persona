@@ -317,7 +317,7 @@
       "properties": {
         "teams": {
           "type": "object",
-          "description": "Opt-in Teams self-chat summary with verified web links. Ignored when the host relays Teams itself.",
+          "description": "Opt-in Teams self-chat summary with verified web links. The plugin is the only supported delivery owner.",
           "properties": {
             "enabled": {
               "type": "boolean",
