@@ -40,6 +40,9 @@ The scheduled four-phase run with tasks, report and podcast is the
 
 Use [briefing-source-research](../briefing-source-research/SKILL.md) with
 these categories and limits. Do not call source tools in another way.
+Use this plugin's skill content from context. For standalone use, the harness
+`skill` tool supplies needed skills not yet in context; do not read their files.
+Stop if a needed skill is missing or its source is unclear.
 
 | Category | Request | Shown as |
 |---|---|---|
@@ -141,4 +144,4 @@ Plain Markdown. Omit any section with zero items.
 - It never writes Daily Briefing state, locks or run files, so it can run while
   a briefing is active.
 - Audio: the `daily-briefing-podcast` skill can render this agenda when the
-  user asks.
+  user asks, under the same source rule.

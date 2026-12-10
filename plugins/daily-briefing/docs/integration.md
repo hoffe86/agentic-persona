@@ -16,28 +16,41 @@ manifest (`.github/plugin/plugin.json`) declares three relative locations:
 | `skills/` | `briefing-source-research`, `daily-briefing`, `daily-agenda`, `daily-briefing-podcast`. |
 | `extensions/` | The optional `daily-briefing-config` canvas extension. |
 
-All references between agent, skills, scripts and adapters are relative to the
-installed plugin root (PLUGIN_ROOT). Nothing points into a user profile, a
+References resolve from the loaded skill's harness-provided base directory.
+The Briefing skill derives the installed plugin root (PLUGIN_ROOT) from it.
+Nothing points into a user profile, a
 source checkout or the `agentic-persona` plugin of this repository, and that
 plugin does not reference this package.
 
-The agent's skill allowlist permits only these four packaged skills, loaded
-directly under the plugin root, including during skill hand-offs. Repository,
-user-scope and other plugins' skills cannot substitute for them. A missing or
-unlisted skill stops the request. This is an instruction-level boundary, not a
-host-enforced restriction. Copilot CLI's native `skills` frontmatter eagerly
-loads skills at startup; it does not restrict skill access.
+The agent's native `skills` field preloads the four packaged skills into
+context. Routing and hand-offs use that content without reading the skill
+files. `copilot skill list --json` reports their plain names. A missing listed
+skill stops that path; no other skill can substitute for it. The To Do browser
+is a tool provider outside this list: the Browser plugin with its own tool
+guide, or supported Playwright MCP tools as fallback.
+The allowlist is an instruction boundary, not a host-enforced restriction.
+Native `skills` preloads content; it does not restrict skill access.
+
+The agent has no frontmatter `tools` filter. It needs skill loading and tool
+discovery, local file read/create/edit and PowerShell/Python execution.
+To Do uses Browser or Playwright UI tools. Source reads use connected WorkIQ,
+Agent 365 or Scout mappings; optional delivery adds Teams chat and file metadata
+reads and chat send. Exact M365 and Teams tool names vary by host, so a complete
+portable filter cannot be set. Standalone skill use can also need the harness
+`skill` tool. Host permissions and each skill's limits still
+apply.
 
 Installing the plugin activates nothing: there is no schedule, automation,
 connector registration, Teams relay or private configuration in the package.
-The host operator binds PLUGIN_ROOT and DATA, sets tool permissions and, if
-wanted, a schedule.
+The Copilot host operator supplies DATA and HOST_TEAMS_RELAY, sets tool
+permissions and, if wanted, a schedule. Scout's file-based adapter also needs
+PLUGIN_ROOT at setup.
 
 ```mermaid
 flowchart LR
-    H[Host: Scout / Copilot desktop / GitHub Copilot] -->|binds| PR[PLUGIN_ROOT<br/>installed plugin]
+    H[Host: Scout / Copilot desktop / GitHub Copilot] -->|loads| PR[Installed plugin]
     H -->|binds| D[(DATA<br/>private, outside repos)]
-    PR --> AG[agent + skills]
+    PR --> AG[Agent + skills<br/>harness base directory]
     PR -.optional.-> CV[config canvas]
     AG --> D
     CV -->|explicit save| D

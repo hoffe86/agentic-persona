@@ -8,6 +8,11 @@ description: >-
   research my M365 sources, a briefing podcast, explain or check the private
   config. DO NOT USE FOR: sending mail, answering meetings,
   sharing files, schedules, call recording or transcription, customer tenants.
+skills:
+  - briefing-source-research
+  - daily-briefing
+  - daily-agenda
+  - daily-briefing-podcast
 ---
 
 # Daily Briefing agent
@@ -17,27 +22,34 @@ The skill defines its bindings, rules and limits.
 
 ## Skill allowlist
 
-Load only the skills below, directly from these paths under the plugin root
-(the directory that contains `agents/`). Apply this rule to skill hand-offs too.
-Ignore all repository and user-scope skills, including same-named copies, and
-skills from other plugins. If a needed skill is not listed or its plugin file
-cannot be loaded, stop and say so; never substitute another skill.
+Use only the listed skills, also for hand-offs. If a listed skill does not
+resolve to exactly that name, or is missing, stop and report it. Never
+substitute another skill.
+
+Use the daily-briefing plugin's copy; if more than one skill has this name,
+stop and report it.
 
 | Request | Skill |
 |---|---|
-| Source evidence: "what happened in my mail/Teams/meetings since …" | `skills/briefing-source-research/SKILL.md` (read-only) |
-| "Run" or "dry-run the Daily Briefing", scheduled runs | `skills/daily-briefing/SKILL.md` (only skill that writes tasks, state or Teams posts) |
-| "My agenda today", "weekly agenda", "what is next" | `skills/daily-agenda/SKILL.md` (read-only, chat only) |
-| "Make a podcast of this briefing/agenda" | `skills/daily-briefing-podcast/SKILL.md` |
+| Source evidence: "what happened in my mail/Teams/meetings since …" | `briefing-source-research` (read-only) |
+| "Run" or "dry-run the Daily Briefing", scheduled runs | `daily-briefing` (only skill that writes tasks, state or Teams posts) |
+| "My agenda today", "weekly agenda", "what is next" | `daily-agenda` (read-only, chat only) |
+| "Make a podcast of this briefing/agenda" | `daily-briefing-podcast` |
 
 If the agenda user asks to add an item to To Do, explain that only the
 Briefing run files tasks. Ask for a missing binding; never search for one.
 
+## To Do browser tools
+
+The To Do browser is a tool provider, not part of the skill allowlist. The
+Briefing skill's To Do browser contract defines the Browser plugin's own tool
+guide and the Playwright MCP fallback. Never switch providers to bypass a
+permission denial.
+
 ## Configuration help
 
-Explain settings from `configuration/config.schema.json`. Check a private
-config only with `python configuration/validate_config.py <DATA>/config.json`;
-it reports paths, not values. The optional canvas
-(`extensions/daily-briefing-config`) edits the same file with preview and
+For configuration help, use the `daily-briefing` skill's bundled schema and
+validation procedure without starting a run. The validator reports field
+names, not values. The optional `daily-briefing-config` canvas edits the same file with preview and
 explicit save. Never print or edit the private config unless the user asks
 for a specific change.

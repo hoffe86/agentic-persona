@@ -20,16 +20,25 @@ memories.
 
 ## Bindings
 
+On Copilot hosts, bind `SKILL` to this skill's harness-provided base directory.
+Derive `PLUGIN_ROOT` as its grandparent and
+`RULES` as `SKILL\references`. Do not require PLUGIN_ROOT from the caller or
+search for another plugin copy. A missing harness base directory stops the
+run. Scout's native file-based adapter supplies its paths in the step prompt.
+Use preloaded skill content for hand-offs. Outside the preloading agent, use
+the harness `skill` tool for a needed skill not yet in context.
+Links below locate documentation, not a way to load skills.
+
 | Binding | Value |
 |---|---|
-| `PLUGIN_ROOT` | Absolute path of the installed `daily-briefing` plugin. |
-| `RULES` | `<PLUGIN_ROOT>\skills\daily-briefing\references` |
+| `PLUGIN_ROOT` | Derived installed plugin directory; supplied by the Scout adapter only. |
+| `RULES` | `SKILL\references` on Copilot; `<PLUGIN_ROOT>\skills\daily-briefing\references` on Scout. |
 | `DATA` | Private folder outside any repository with `config.json`. |
 | `HOST_TEAMS_RELAY` | `on` if the host relays the final output to Teams itself, `off` otherwise. Required only when Teams delivery is enabled. |
 
 Missing bindings stop the run. Never search for DATA. Never print config,
 state or source content in chat. Check a config only with
-`python <PLUGIN_ROOT>\configuration\validate_config.py <DATA>\config.json`.
+`python "<PLUGIN_ROOT>\configuration\validate_config.py" "<DATA>\config.json"`.
 
 ## Phases
 

@@ -13,11 +13,12 @@ session. Scout uses its native template and [hosts/scout.md](hosts/scout.md).
 
 ## Bindings and preflight
 
-1. Require explicit absolute PLUGIN_ROOT and DATA bindings from the
-   invocation. RULES is `<PLUGIN_ROOT>\skills\daily-briefing\references`.
-   DATA is the private local folder with `config.json`. If a binding is
-   missing, stop with the missing prerequisite. Do not search other plugin
-   copies, checkouts or user folders. Bind `HOST_TEAMS_RELAY` = `off`.
+1. Use the `daily-briefing` skill's harness-provided base directory as SKILL.
+   Derive PLUGIN_ROOT as its grandparent and RULES as `SKILL\references`.
+   Require explicit absolute DATA, the private local folder with `config.json`,
+   and `HOST_TEAMS_RELAY = off` from the invocation. If a binding is missing,
+   stop with the missing prerequisite. Do not search other plugin copies,
+   checkouts or user folders.
 2. Read `shared-rules.md` and `todo-browser.md` in RULES. Read `config.json`
    from DATA. Do not print its contents.
 3. Discover the session's connected tool schemas. Map the logical operations

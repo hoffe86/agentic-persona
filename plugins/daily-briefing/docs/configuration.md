@@ -15,16 +15,18 @@ repository and outside the installed plugin. The workflow reads
 no comments or trailing commas. The shared rules specify Python reads with
 `encoding="utf-8-sig"`; the podcast wrapper uses PowerShell `ConvertFrom-Json`.
 
-PLUGIN_ROOT and DATA are **separate host startup bindings**, not JSON properties:
+DATA and HOST_TEAMS_RELAY are **host startup bindings**, not JSON properties:
 
 ```text
-PLUGIN_ROOT = <installed plugin directory>
-RULES = <PLUGIN_ROOT>\skills\daily-briefing\references
 DATA = D:\Private\Daily Briefing
+HOST_TEAMS_RELAY = off
 ```
 
-Use the same bindings for all four phases. Missing bindings stop the local
-runner; there is no user-profile default. The Scout template uses
+On Copilot, the harness supplies the loaded skill's base directory. The Briefing
+skill derives PLUGIN_ROOT as its grandparent and RULES as its `references`
+folder; the caller does not supply these paths. Use the same bindings for all
+four phases. Missing bindings stop the local runner; there is no user-profile
+default. The Scout template uses
 `<PLUGIN_ROOT>` and `<DATA>` placeholders that are replaced during host setup,
 not by adding paths to `config.json`.
 
@@ -40,7 +42,7 @@ or `enabled` must not be copied into this config.
 Three equivalent ways exist to maintain the file; none runs a briefing:
 
 - **JSON fallback:** copy the example, edit it by hand and run
-  `python <PLUGIN_ROOT>\configuration\validate_config.py <DATA>\config.json`.
+  `python "<PLUGIN_ROOT>\configuration\validate_config.py" "<DATA>\config.json"`.
   The validator prints JSON-pointer locations and rule names only, never values.
   Exit code 0 means valid (warnings allowed); 2 means invalid or unreadable.
 - **Optional config canvas:** where the host renders plugin canvases, the

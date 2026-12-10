@@ -55,7 +55,9 @@ Do not apply the answers here. Save `collect/decisions.json`.
 ## 5. Source research
 
 Blocks 6–11 call the read-only [briefing-source-research](../../briefing-source-research/SKILL.md)
-skill and follow its evidence rules. Pass the verified identity,
+skill and follow its evidence rules. On Copilot, use this plugin's skill
+content from context, not a file read. Stop if it is missing or its source
+is unclear. Scout uses its file-based adapter. Pass the verified identity,
 `config.timezone`, the windows from section 2 and the limits and selections
 named in each block. Map its coverage states to `coverage`: `complete` and
 `empty` set `complete: true`; `incomplete`, `denied` and `missing` set
