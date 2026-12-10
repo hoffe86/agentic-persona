@@ -49,10 +49,11 @@ class ManifestTests(unittest.TestCase):
         for path in [*(PLUGIN / "skills").glob("*/SKILL.md"), PLUGIN / "agents/daily-briefing.agent.md"]:
             with self.subTest(path=path.relative_to(PLUGIN)):
                 frontmatter = path.read_text(encoding="utf-8").split("---\n", 2)[1]
-                self.assertRegex(frontmatter, FRONTMATTER)
+                discovery = frontmatter.split("skills:\n", 1)[0]
+                self.assertRegex(discovery, FRONTMATTER)
                 name = re.search(r"^name: (.+)$", frontmatter, re.M).group(1)
                 self.assertEqual(name, path.parent.name if path.name == "SKILL.md" else "daily-briefing")
-                description = " ".join(line.strip() for line in frontmatter.split("description: >-\n", 1)[1].splitlines())
+                description = " ".join(line.strip() for line in discovery.split("description: >-\n", 1)[1].splitlines())
                 self.assertLessEqual(len(description), 500)
                 self.assertIn("USE FOR:", description)
                 self.assertIn("DO NOT USE FOR:", description)
@@ -60,12 +61,24 @@ class ManifestTests(unittest.TestCase):
     def test_agent_skill_allowlist_matches_all_packaged_skill_folders(self):
         agent = (PLUGIN / "agents/daily-briefing.agent.md").read_text(encoding="utf-8")
         allowlist = agent.split("## Skill allowlist\n", 1)[1].split("\n## ", 1)[0]
-        entries = re.findall(r"`skills/([a-z0-9-]+)/SKILL\.md`", allowlist)
+        entries = re.findall(r"^\|[^|\n]+\| `([a-z0-9-]+)`[^|\n]*\|$",
+                             allowlist, re.M)
         folders = {p.name for p in (PLUGIN / "skills").iterdir() if p.is_dir()}
         self.assertEqual(set(entries), folders)
         self.assertEqual(len(entries), len(folders), "duplicate allowlist entry")
-        for name in entries:
+        self.assertNotIn("SKILL.md`", allowlist)
+        frontmatter = agent.split("---\n", 2)[1]
+        preloads = re.findall(r"^  - ([a-z0-9-]+)$", frontmatter, re.M)
+        self.assertEqual(set(preloads), folders)
+        self.assertEqual(len(preloads), len(folders), "duplicate native preload")
+        for name in folders:
             self.assertTrue((PLUGIN / "skills" / name / "SKILL.md").is_file(), name)
+
+    def test_agent_has_no_plugin_path_binding_or_manual_skill_loading(self):
+        agent = (PLUGIN / "agents/daily-briefing.agent.md").read_text(encoding="utf-8")
+        self.assertNotIn("PLUGIN_ROOT", agent)
+        self.assertNotIn("SKILL.md", agent)
+        self.assertNotIn("plugin root", agent.lower())
 
     def test_extension_activation_manifest_matches_declared_canvas(self):
         root = PLUGIN / "extensions/daily-briefing-config"

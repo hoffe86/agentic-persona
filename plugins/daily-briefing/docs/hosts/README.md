@@ -1,7 +1,7 @@
 # Common local host contract
 
-The shared four-phase workflow and podcast skill are file-based instructions.
-They do not depend on a host's skill loader or automation import format.
+The shared four-phase workflow uses file-based references. On Copilot, the
+agent's native `skills` field preloads skill content. Scout uses its file-based adapter.
 Each host still needs its own scheduler, Microsoft 365 connection and local
 execution permissions. "Copilot desktop" here means the desktop app specified
 by the user, not Microsoft 365 Copilot or the consumer Microsoft Copilot service.
@@ -30,10 +30,13 @@ and the podcast skill. There are no host-specific copies of selection or task ru
 
 | Binding | Value |
 |---|---|
-| `PLUGIN_ROOT` | Installed plugin directory (or `plugins\daily-briefing` in this repository). |
-| `RULES` | `<PLUGIN_ROOT>\skills\daily-briefing\references`. |
+| `PLUGIN_ROOT` | Copilot: derived from the Briefing skill's harness base directory (its grandparent). Scout: installed path supplied at setup. |
+| `RULES` | The `references` folder under the loaded Briefing skill. |
 | `DATA` | Private local directory outside git that holds `config.json`, state, runs and the lock. |
 | `HOST_TEAMS_RELAY` | `on` only when the host itself relays the run summary to Teams (Scout); otherwise `off`. |
+
+Copilot callers supply only DATA and HOST_TEAMS_RELAY. They do not pass an
+installed plugin path.
 
 Scheduling happens in the host's own UI or tools during setup, never during a
 run, and the plugin ships no schedule. Verify any schedule against
@@ -71,10 +74,11 @@ network calls.
 
 ## To Do browser setup
 
-Install/connect the browser plugin in the actual runner host, or configure its
-supported Playwright tools, during user setup. The plugin is preferred; it has
-tab ownership and its own browser skill/Code Mode interface. Read that skill
-at run time. Playwright has separate tabs, refs and browser profiles; discover
+Activate/connect the app's bundled Browser plugin in the actual runner host,
+or configure supported Playwright MCP tools, during user setup. The plugin is preferred; it has
+tab ownership and its own browser tool guide/Code Mode interface. Load that
+guide through the harness `skill` tool at run time; it is not a Daily Briefing
+skill. Playwright has separate tabs, refs and browser profiles; discover
 its schemas rather than assuming it shares the user's plugin session.
 
 The user must sign in to Microsoft To Do in that browser context with the

@@ -18,8 +18,9 @@ If `current-run.json` is missing or is not from today, phase 1 did not run. Writ
 ## 2a. German podcast
 
 Use the plugin's [daily-briefing-podcast](../../daily-briefing-podcast/SKILL.md) skill.
-Read it as a file if the host cannot load skills. This is a rendering step, not
-a new agenda or news collection.
+On Copilot, use its content from context; stop the podcast step if it is
+missing. Only Scout's native adapter reads the
+skill as a file. This is a rendering step, not a new agenda or news collection.
 
 1. Use only this run's briefing model and verified phase 3 outcomes. Preserve the
    priorities and eligibility checks from phase 2, the collection windows and

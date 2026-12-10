@@ -6,7 +6,10 @@ for To Do reads, writes or verification. Read this file before either phase.
 
 ## Browser and account boundary
 
-1. Prefer the installed `browser-use` plugin. Load its skill and read its
+1. Prefer the installed Browser plugin. Load its own `browser-use` tool guide
+   through the harness `skill` tool; this guide is part of the browser tool
+   provider, not a Daily Briefing skill. If the guide is absent, use the
+   Playwright fallback below. Read its
    `BROWSER-RUN.md` before using `run_javascript`. Discover the current schemas.
    Use `list_browser`, then `list_tabs` with owned or candidate scope. Reuse an
    owned To Do tab or claim a matching user tab with `manage_user_tab`; open an

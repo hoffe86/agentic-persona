@@ -16,14 +16,16 @@ repository. Use this instruction for a manual run or a recurring automation
 that the user configures:
 
 ```text
-Read <PLUGIN_ROOT>\skills\daily-briefing\references\run-local.md and execute it.
-PLUGIN_ROOT = <installed plugin directory>
+Use the daily-briefing:daily-briefing agent to run the Daily Briefing.
 DATA = <private local data directory>
+HOST_TEAMS_RELAY = off
 ```
 
 Replace the placeholders before use. Follow the [common host contract](README.md)
 for tenant verification, permissions, credentials and an authorized dry run.
-PLUGIN_ROOT and DATA are not JSON options.
+The agent's native `skills` field preloads its skills into context. The Briefing
+skill uses the supplied base directory to resolve its runner and resources. The
+caller does not supply PLUGIN_ROOT. DATA and HOST_TEAMS_RELAY are not JSON options.
 
 ## Per-host differences
 

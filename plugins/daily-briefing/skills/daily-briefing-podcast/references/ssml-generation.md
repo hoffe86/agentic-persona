@@ -36,7 +36,7 @@ Deterministic code only checks the model output.
 ## Guardrail and retry
 
 ```powershell
-& "$PLUGIN_ROOT\skills\daily-briefing-podcast\scripts\Test-BriefingSsmlFile.ps1" `
+& "$SKILL\scripts\Test-BriefingSsmlFile.ps1" `
     -SsmlPath "$DATA\runs\$runId\04-podcast.attempt-1.ssml" `
     -TranscriptPath "$DATA\Briefings\$stem.podcast.md" -DataPath $DATA
 ```

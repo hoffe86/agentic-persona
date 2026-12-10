@@ -299,7 +299,9 @@ try {
 
     $entryPath = Join-Path $root "docs\hosts\local.md"
     $entry = Get-Content -LiteralPath $entryPath -Raw -Encoding UTF8
-    Assert ($entry.Contains("<PLUGIN_ROOT>\skills\daily-briefing\references\run-local.md")) "Local hosts must use the shared runner."
+    Assert ($entry.Contains("daily-briefing:daily-briefing") -and $entry.Contains("references/run-local.md")) "Local hosts must use the agent and shared runner."
+    Assert ($entry.Contains("HOST_TEAMS_RELAY = off")) "Local entry must bind the Teams delivery owner."
+    Assert (-not $entry.Contains("PLUGIN_ROOT =")) "Local callers must not bind the plugin path."
     Assert ($entry -notmatch 'C:\\Users\\') "Local host setup must not depend on a user's profile path."
 
     $documents = @(

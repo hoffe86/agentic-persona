@@ -23,6 +23,10 @@ explicitly (see [integration](docs/integration.md)).
 | Host adapters | [`adapters/`](adapters/) | Scout template and entry prompts for local Copilot hosts. |
 | Docs | [`docs/`](docs/) | [Configuration](docs/configuration.md), [host contract](docs/hosts/README.md), [integration](docs/integration.md). |
 
+On Copilot, the agent's native `skills` field preloads its four skills.
+Callers supply DATA and HOST_TEAMS_RELAY. Resource paths come from the loaded
+skill's base directory, not a caller-supplied plugin path.
+
 ```mermaid
 flowchart LR
     A[daily-briefing agent] --> R[briefing-source-research<br/>read-only]
