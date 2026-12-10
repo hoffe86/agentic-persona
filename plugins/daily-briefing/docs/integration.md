@@ -17,7 +17,6 @@ manifest (`.github/plugin/plugin.json`) declares three relative locations:
 | `extensions/` | The optional `daily-briefing-config` canvas extension. |
 
 References resolve from the loaded skill's harness-provided base directory.
-The Briefing skill derives the installed plugin root (PLUGIN_ROOT) from it.
 Nothing points into a user profile, a
 source checkout or the `agentic-persona` plugin of this repository, and that
 plugin does not reference this package.
@@ -33,8 +32,8 @@ Native `skills` preloads content; it does not restrict skill access.
 
 The agent has no frontmatter `tools` filter. It needs skill loading and tool
 discovery, local file read/create/edit and PowerShell/Python execution.
-To Do uses Browser or Playwright UI tools. Source reads use connected WorkIQ,
-Agent 365 or Scout mappings; optional delivery adds Teams chat and file metadata
+To Do uses Browser or Playwright UI tools. Source reads use connected WorkIQ
+or Agent 365 tools; optional delivery adds Teams chat and file metadata
 reads and chat send. Exact M365 and Teams tool names vary by host, so a complete
 portable filter cannot be set. Standalone skill use can also need the harness
 `skill` tool. Host permissions and each skill's limits still
@@ -42,13 +41,12 @@ apply.
 
 Installing the plugin activates nothing: there is no schedule, automation,
 connector registration, Teams relay or private configuration in the package.
-The Copilot host operator supplies DATA and HOST_TEAMS_RELAY, sets tool
-permissions and, if wanted, a schedule. Scout's file-based adapter also needs
-PLUGIN_ROOT at setup.
+The Copilot host operator supplies DATA, sets tool permissions and, if wanted,
+a schedule.
 
 ```mermaid
 flowchart LR
-    H[Host: Scout / Copilot desktop / GitHub Copilot] -->|loads| PR[Installed plugin]
+    H[Copilot desktop / GitHub Copilot] -->|loads| PR[Installed plugin]
     H -->|binds| D[(DATA<br/>private, outside repos)]
     PR --> AG[Agent + skills<br/>harness base directory]
     PR -.optional.-> CV[config canvas]
@@ -56,11 +54,10 @@ flowchart LR
     CV -->|explicit save| D
 ```
 
-## Host adapters
+## Local hosts
 
 | Host | Entry | Notes |
 |---|---|---|
-| Scout | [`adapters/scout/automation.json`](../adapters/scout/automation.json) | Four native steps; `<PLUGIN_ROOT>`/`<DATA>` placeholders are replaced at setup. Scout's native relay owns the Teams message. |
 | Copilot desktop, GitHub Copilot (CLI/IDE) | [`run-local.md`](../skills/daily-briefing/references/run-local.md) | One local runner for the four phases; setup and host differences are in [local hosts](hosts/local.md). |
 
 ## Editing configuration
@@ -72,7 +69,7 @@ Neither runs a briefing, agenda, podcast, To Do or Teams operation.
 
 Copy [`config.example.json`](../configuration/config.example.json), edit it
 and check it with the offline validator
-(`python <PLUGIN_ROOT>/configuration/validate_config.py <DATA>/config.json`).
+(`python "<Briefing skill base>\..\..\configuration\validate_config.py" "<DATA>\config.json"`).
 The validator reports JSON pointers and rule names only, never values. This path
 works on every host and is the reference behaviour.
 
@@ -123,10 +120,12 @@ written briefing and tasks are unaffected.
 On Copilot hosts an opt-in step posts one short sanitized summary with verified
 web links to the report and podcast into the user's own Teams self-chat (see
 the [delivery contract](../skills/daily-briefing/references/teams-delivery.md)).
-It requires a supported Teams chat tool on the same verified account and
-tenant, never sends in `dry_run`, records the send intent and returned
-evidence, and holds an uncertain send for reconciliation. On Scout the native
-relay sends the outcome summary instead, so the plugin does not post.
+It requires a supported Teams chat tool on the same exact signed-in WorkIQ
+account and a self-chat URL matching the configured source tenant filter,
+not proof of the connection's tenant. It never sends in `dry_run`, records the
+send intent and returned evidence, and holds an uncertain send for reconciliation.
+The plugin is the only supported delivery owner. Do not configure a separate
+host relay.
 
 ## Verification status
 

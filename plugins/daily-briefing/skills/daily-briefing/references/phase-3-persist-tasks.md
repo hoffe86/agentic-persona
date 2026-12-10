@@ -19,7 +19,8 @@ Never use WorkIQ To Do access, direct APIs or hidden browser state.
 ## 2. Preflight and reconciliation
 
 1. Reacquire a browser tab with the supported adapter; never reuse persisted
-   handles. Reverify tenant/account and exactly one ordinary target list.
+   handles. Reverify the exact signed-in WorkIQ/browser account match and
+   exactly one ordinary target list. Do not require tenant proof.
    They must match this run's collection identity; stop on an account change.
 2. Read a fresh complete baseline: target open and completed tasks and open
    tasks in every evidence list. Save `todo-preflight.json` in this run folder.

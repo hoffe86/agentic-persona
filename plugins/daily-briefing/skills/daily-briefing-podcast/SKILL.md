@@ -97,8 +97,7 @@ prerequisite. An unattended run records it instead of waiting for a question.
 ## SSML and synthesis
 
 Bind `SKILL` to this skill's base directory supplied by the harness. Do not
-require PLUGIN_ROOT from the caller or search another copy. Scout's native
-adapter uses `<PLUGIN_ROOT>\skills\daily-briefing-podcast` instead.
+require a plugin path from the caller or search another copy.
 Read and invoke the bundled scripts. No packages are needed;
 PowerShell 5.1 or later is required on a runner with local file access.
 

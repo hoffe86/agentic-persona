@@ -12,24 +12,27 @@ All of these must be true; otherwise record the status shown and do not post.
 | Condition | Otherwise |
 |---|---|
 | `config.delivery.teams.enabled` is `true` | `disabled` |
-| `HOST_TEAMS_RELAY` is bound and `off` | `blocked`, reason `duplicate_owner` |
+| No other sender is known to be active for this run | `blocked`, reason `duplicate_owner` |
 | Effective mode is `persist` | `dry_run` (message built and recorded, never sent) |
 | The briefing file of this run exists | `skipped`, reason `no_report` |
 | A connected tool can read chats, read file metadata and send a chat message | `blocked`, reason `tool_unavailable` |
 | The self-chat is resolved and verified | `blocked`, reason `self_chat_unverified` |
 | The report has a verified web link | `blocked`, reason `link_unverified` |
 
-The host's native relay and this delivery never both run. Scout's template
-keeps `teamsNotify` as the relay with `HOST_TEAMS_RELAY` = `on`; a host that
-uses this delivery sets its relay off.
+This is the only supported Teams delivery path. Do not configure a separate
+host relay. No extra host binding is required to enable this opt-in path.
 
 ## Self-chat verification
 
-1. Use the verified identity from phase 1: account object ID or UPN and
-   `config.microsoft_tenant_id`.
+1. Use the exact signed-in WorkIQ account from phase 1: account object ID or
+   UPN, not a display name. Match the delivery tool's account to it; missing
+   account metadata or a mismatch blocks delivery. Connection trust is
+   user-managed; do not require WorkIQ tenant proof. Keep
+   `config.microsoft_tenant_id` for the self-chat source filter below.
 2. List the user's chats with a connected read tool. The self-chat is the chat
    whose type is a one-on-one or self chat, whose web URL tenant ID equals the
-   configured tenant, and whose only member is the verified user.
+   configured tenant, and whose only member is that exact user. This chat
+   check is a write safeguard, not verification of the connection's tenant.
 3. Exactly one match is required. Zero or several matches mean
    `self_chat_unverified`. Never create a chat and never pick a chat by title.
 

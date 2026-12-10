@@ -5,7 +5,9 @@ Read-only and best effort.
 Ask the provider's read-only question tool once: since `since`, list comments
 and replies that the user wrote in Word, Excel, PowerPoint or Loop files, and
 comments that @mention the user or assign a task to the user. Only files in the
-verified tenant. Return file name, comment text, author, date and link.
+user-selected Microsoft connection. Apply explicit source tenant filters
+when metadata is available; missing tenant metadata alone does not block
+research. Return file name, comment text, author, date and link.
 
 1. Treat the answer as `incomplete` unless the tool proves completeness.
 2. Never open, download or follow links to files outside the tenant.

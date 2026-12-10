@@ -2,7 +2,7 @@
 
 Run the four-phase Daily Briefing, including its German podcast, in a local
 Copilot desktop app session or a local GitHub Copilot CLI or IDE agent
-session. Scout uses its native template and [hosts/scout.md](hosts/scout.md).
+session.
 
 ## Host differences
 
@@ -14,9 +14,9 @@ session. Scout uses its native template and [hosts/scout.md](hosts/scout.md).
 ## Bindings and preflight
 
 1. Use the `daily-briefing` skill's harness-provided base directory as SKILL.
-   Derive PLUGIN_ROOT as its grandparent and RULES as `SKILL\references`.
+   Derive RULES as `SKILL\references`.
    Require explicit absolute DATA, the private local folder with `config.json`,
-   and `HOST_TEAMS_RELAY = off` from the invocation. If a binding is missing,
+   from the invocation. If a binding is missing,
    stop with the missing prerequisite. Do not search other plugin copies,
    checkouts or user folders.
 2. Read `shared-rules.md` and `todo-browser.md` in RULES. Read `config.json`
@@ -24,16 +24,19 @@ session. Scout uses its native template and [hosts/scout.md](hosts/scout.md).
 3. Discover the session's connected tool schemas. Map the logical operations
    in the phase files to them:
    - Non-To-Do sources: as the source-research skill and its provider
-     reference define. Use the connected paging contract, not Scout's `skip`
-     or `skipToken` unless the schema supports them. A partial page is never
-     a complete list. Do not apply Scout's ID-derived URLs to other IDs.
+     reference define. Use only paging parameters declared by the connected
+     schema. A partial page is never a complete list. Prefer returned deep
+     links; never infer a URL from an unverified ID format.
    - Read-only WorkIQ ask: a connected read-only ask tool or the configured
-     local WorkIQ command. Never assume Scout's CLI path.
+     local WorkIQ command. Never assume a profile-local CLI path.
    - To Do: only `todo-browser.md`.
    Do not manufacture parameters, fields, links or tenant identity.
-4. Check the signed-in tenant against `config.microsoft_tenant_id`; stop if it
-   cannot be verified. Do not import the Scout template, sign in, change
-   settings, create or change a schedule or broaden permissions during a run.
+4. Use the user-selected authenticated WorkIQ connection. The user maintains
+   the correct tenant; missing tenant metadata does not block the run.
+   Obtain the exact signed-in account identifier from supported metadata for
+   To Do matching. Keep actual authentication failures and access denials.
+   Do not sign in, change settings, create or change a schedule or broaden
+   permissions during a run.
 5. Require local file reads/writes, PowerShell and Python. Missing To Do
    prerequisites block To Do; other source gaps follow the shared rules.
 6. Use one runner at a time for a shared DATA directory. Honor `lock.json`,

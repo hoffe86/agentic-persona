@@ -1,7 +1,7 @@
 # Daily Briefing configuration reference
 
-This operational reference describes the private `config.json` shared by the
-[Scout](hosts/scout.md) and [local Copilot](hosts/local.md) hosts. Host setup is in the
+This operational reference describes the private `config.json` used by
+[local Copilot](hosts/local.md) hosts. Host setup is in the
 [common host contract](hosts/README.md). The machine-readable contract is
 [config.schema.json](../configuration/config.schema.json); a synthetic
 [example](../configuration/config.example.json) and a stdlib
@@ -15,34 +15,29 @@ repository and outside the installed plugin. The workflow reads
 no comments or trailing commas. The shared rules specify Python reads with
 `encoding="utf-8-sig"`; the podcast wrapper uses PowerShell `ConvertFrom-Json`.
 
-DATA and HOST_TEAMS_RELAY are **host startup bindings**, not JSON properties:
+DATA is a **host startup binding**, not a JSON property:
 
 ```text
 DATA = D:\Private\Daily Briefing
-HOST_TEAMS_RELAY = off
 ```
 
-On Copilot, the harness supplies the loaded skill's base directory. The Briefing
-skill derives PLUGIN_ROOT as its grandparent and RULES as its `references`
-folder; the caller does not supply these paths. Use the same bindings for all
-four phases. Missing bindings stop the local runner; there is no user-profile
-default. The Scout template uses
-`<PLUGIN_ROOT>` and `<DATA>` placeholders that are replaced during host setup,
-not by adding paths to `config.json`.
+The harness supplies the loaded Briefing skill's base directory as SKILL.
+RULES is its `references` folder; the caller does not supply these paths.
+Use the same bindings for all four phases. Missing bindings stop the local
+runner; there is no user-profile default.
 
 Schedule, activation, model, connector registration, tool permissions, read-only
-WorkIQ command, Scout's Teams relay and Azure CLI sign-in belong to host setup.
+WorkIQ command and Azure CLI sign-in belong to host setup.
 They are not `config.json` options. The plugin ships no schedule; align any
 host schedule with `timezone`. Changing `timezone` does not reconfigure a
-scheduler. Host template fields such as `permissions`, `steps`, `teamsNotify`
-or `enabled` must not be copied into this config.
+scheduler. Host permissions and schedules must not be copied into this config.
 
 ## Editing and validation
 
 Three equivalent ways exist to maintain the file; none runs a briefing:
 
 - **JSON fallback:** copy the example, edit it by hand and run
-  `python "<PLUGIN_ROOT>\configuration\validate_config.py" "<DATA>\config.json"`.
+  `python "<SKILL>\..\..\configuration\validate_config.py" "<DATA>\config.json"`.
   The validator prints JSON-pointer locations and rule names only, never values.
   Exit code 0 means valid (warnings allowed); 2 means invalid or unreadable.
 - **Optional config canvas:** where the host renders plugin canvases, the
@@ -79,7 +74,7 @@ defaults.
 | Setting | Type / allowed values | Required? | Purpose and actual default or missing behavior |
 |---|---|---|---|
 | `mode` | String: `dry_run` or `persist` | Yes | Selects state and write behavior. No default. Phase 1 copies it to `current-run.json`. The podcast wrapper rejects an invalid or missing mode as a failed podcast outcome. |
-| `microsoft_tenant_id` | String identifying the user's Microsoft tenant; use its verified tenant ID, normally a GUID | Yes | The host must verify its signed-in tenant against this value before collection. No default; an unverifiable tenant stops collection. No configurable customer-tenant exception. |
+| `microsoft_tenant_id` | String identifying the user's Microsoft tenant, normally a GUID | Yes | Explicit source filter where tenant metadata is available, including the Teams delivery chat URL check. No default. Not authentication proof; the user chooses and maintains the correct WorkIQ connection. Missing connection tenant metadata does not block collection, agenda or To Do account matching. No configurable customer-tenant exception. |
 | `timezone` | String naming the local timezone understood by the runner/host | Yes | Used for absolute local dates, times and briefing rendering; copied into the run metadata. No default, accepted timezone identifier list or conversion implementation is specified. Check the identifier on the selected host rather than assume Windows and IANA IDs are interchangeable. |
 | `onedrive_web_folder` | String: verified web URL of the folder corresponding to DATA | No | Phase 4 appends `/Briefings/<file name>` for report and MP3 links. If a verified web folder is not configured, it uses local file links. No URL default, discovery or upload. Omit when unavailable; empty/null handling and URL normalization are unspecified. |
 
@@ -88,6 +83,11 @@ Use a base without a trailing slash as a recommendation: the prompt specifies
 literal suffix construction, not slash trimming or URL encoding. A web link
 works only if that private local DATA folder is already synced to the matching
 OneDrive folder. A URL does not move files, grant access or verify sync.
+
+WorkIQ connection trust is user-managed. Evidence records
+`connection_trust: "user_managed"`, not a successful tenant check. Authentication
+failures and access denials still block the affected work. Independent Azure
+Speech token-tenant checks and delivery write safeguards still apply.
 
 ## Collection windows and budget (`scan`)
 
@@ -125,8 +125,10 @@ To Do uses the [browser UI contract](../skills/daily-briefing/references/todo-br
 installed browser plugin first, available Playwright tools otherwise. WorkIQ
 To Do tools are not used; WorkIQ remains available for other sources. Browser
 sign-in/origin approval and tool selection are host setup, not JSON options.
-No new config fields are needed. Match the UI's exact account to M365 metadata
-verified against `microsoft_tenant_id`; a domain or display name alone is not proof.
+No new config fields are needed. Match the UI's exact account to the signed-in
+WorkIQ account from supported metadata; a domain or display name alone is not
+proof. Missing exact account metadata blocks To Do. Missing tenant metadata
+alone does not; no tenant proof is required first.
 
 Phase 1 reads completed tasks only in the target list and incomplete tasks in
 evidence lists. Deduplication uses that actual coverage, state and in-scope
@@ -324,12 +326,13 @@ podcast outcome prevents an automatic second attempt for that run.
 
 | Setting | Type / allowed values | Required? | Purpose and actual default or missing behavior |
 |---|---|---|---|
-| `delivery.teams.enabled` | JSON boolean | No; absent means `false` | Opt in to one short sanitized self-chat post with verified web links after publication. Ignored (`skipped`) when the host relays Teams itself. |
+| `delivery.teams.enabled` | JSON boolean | No; absent means `false` | Opt in to one short sanitized self-chat post with verified web links after publication. The plugin is the only supported delivery owner; a known duplicate sender blocks posting. |
 | `delivery.teams.include_podcast_link` | JSON boolean | No; absent means `true` | Add the verified podcast web link when audio is `ready`. |
 
 Delivery also needs `onedrive_web_folder`: local-only or unverified links block
-it. The host must expose a supported Teams chat tool whose account and tenant
-match `microsoft_tenant_id`. Dry runs never send. See the
+it. The host must expose a supported Teams chat tool on the same exact signed-in
+WorkIQ account. The self-chat URL must match `microsoft_tenant_id`; this source
+check does not verify the connection's tenant. Dry runs never send. See the
 [delivery contract](../skills/daily-briefing/references/teams-delivery.md).
 
 ## Modes, concurrency and privacy
@@ -354,7 +357,7 @@ wrapper also fails safe to local preparation on a mismatch. Do not edit config
 mid-run: no equivalent snapshot rule exists for the other settings, and mode
 mismatch state/output naming is not fully detailed by the phase instructions.
 
-All three hosts sharing DATA share state, `current-run.json` and `lock.json`.
+All local hosts sharing DATA share state, `current-run.json` and `lock.json`.
 Activate one schedule only. A lock younger than three hours blocks another run;
 the timeout is fixed, not a config option. Separate DATA directories give
 independent state and can create duplicate tasks when scheduled together.
@@ -372,10 +375,10 @@ source details (including titles, people and quotes); all supporting sources
 must be reliably unlabelled. A neutral reminder can point to the written report.
 Approval is not permission to narrate restricted details.
 
-Keep raw source content and secrets out of the outcome summary. Under Scout the
-native relay sends the short summary to Teams and the agent does not call a send
-tool. Copilot hosts return it locally and, only with `delivery.teams.enabled`,
-post one sanitized self-chat summary. Neither links nor Speech approval authorize
+Keep raw source content and secrets out of the outcome summary. Copilot hosts
+return it locally and, only with `delivery.teams.enabled`, post one sanitized
+self-chat summary. Do not configure a separate host relay.
+Neither links nor Speech approval authorize
 uploading private output to GitHub, Actions, remote agents or another service.
 
 ## Complete illustrative config
@@ -497,9 +500,9 @@ Important limits of that contract are:
   is consumed. The CLI context and tenant claim are checked locally; actual
   Speech authorization is decided by the service. Offline mocks do not prove
   sign-in, RBAC, resource setup or unattended identity compatibility.
-- The Scout template keeps write and management tools disabled; any tool a
-  host exposes is still not permission beyond the shared rules. The template
-  proves format and wiring, not successful live compatibility.
+- A tool exposed by the host is not permission beyond the shared rules.
+  Grant only the required operations during setup; offline tests do not
+  prove live compatibility.
 
 Authoritative workflow and implementation references:
 
@@ -515,4 +518,4 @@ Authoritative workflow and implementation references:
 | [Teams delivery](../skills/daily-briefing/references/teams-delivery.md), [delivery record helper](../skills/daily-briefing/scripts/delivery_record.py) | Opt-in self-chat post, send intent, uncertain-send holds |
 | [Local runner](../skills/daily-briefing/references/run-local.md), [host contract](hosts/README.md) and linked host pages | Startup bindings, tools, schedule and host boundaries |
 | [Podcast skill](../skills/daily-briefing-podcast/SKILL.md), [wrapper](../skills/daily-briefing-podcast/scripts/publish-podcast.ps1), [SSML generation](../skills/daily-briefing-podcast/references/ssml-generation.md), [SSML guardrail](../skills/daily-briefing-podcast/scripts/Test-BriefingSsmlFile.ps1), [synthesis](../skills/daily-briefing-podcast/scripts/synthesize.ps1) | Actual podcast defaults, validation, environment and network limits |
-| [Schema](../configuration/config.schema.json), [validator](../configuration/validate_config.py), [offline tests](../tests/), [Scout template](../adapters/scout/automation.json) | Structural contract, synthetic helper behavior and host wiring |
+| [Schema](../configuration/config.schema.json), [validator](../configuration/validate_config.py), [offline tests](../tests/) | Structural contract, synthetic helper behavior and host wiring |

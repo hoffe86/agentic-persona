@@ -18,9 +18,8 @@ If `current-run.json` is missing or is not from today, phase 1 did not run. Writ
 ## 2a. German podcast
 
 Use the plugin's [daily-briefing-podcast](../../daily-briefing-podcast/SKILL.md) skill.
-On Copilot, use its content from context; stop the podcast step if it is
-missing. Only Scout's native adapter reads the
-skill as a file. This is a rendering step, not a new agenda or news collection.
+Use its content from context; stop the podcast step if it is missing.
+This is a rendering step, not a new agenda or news collection.
 
 1. Use only this run's briefing model and verified phase 3 outcomes. Preserve the
    priorities and eligibility checks from phase 2, the collection windows and
@@ -83,9 +82,9 @@ Follow [teams-delivery.md](teams-delivery.md). It runs after the briefing and
 podcast are written and before state, and it never changes them.
 
 1. If `config.delivery.teams.enabled` is not `true`, record `disabled`.
-2. Otherwise check the host binding `HOST_TEAMS_RELAY`. When it is missing or
-   `on`, the host owns Teams delivery: record `blocked` with reason
-   `duplicate_owner` and do not post.
+2. The plugin is the only supported delivery owner. Do not configure a
+   separate host relay. If another sender is known to be active for this run,
+   record `blocked` with reason `duplicate_owner` and do not post.
 3. Build the short message from the outcome summary lines and only verified
    web links. Write the intent to `runs/<run_id>/05-teams-delivery.json` before
    any send. In `dry_run` record `dry_run` and never send.
@@ -154,8 +153,7 @@ podcast or Teams delivery and a dry-run To Do line are not partial.
 
 Use the same OneDrive base for the report and the MP3; do not upload or share a
 file. If a verified web folder is not configured, use local file links in the
-host's final response instead. Exactly one party delivers to Teams: the host's
-native relay (`HOST_TEAMS_RELAY` = `on`) or the opt-in plugin delivery of step
-2b (`HOST_TEAMS_RELAY` = `off`). No other send tool is called.
+host's final response instead. Only the opt-in plugin delivery of step 2b
+may post to Teams. No separate relay or other send tool is used.
 
 If a phase was blocked, the first line is `Daily Briefing <Ddd DD Mon> — FAILED in phase <n>: <short reason>`, followed by the `Report:`, `To Do:` and `Podcast:` lines.

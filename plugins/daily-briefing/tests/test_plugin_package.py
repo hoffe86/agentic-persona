@@ -92,6 +92,61 @@ class ManifestTests(unittest.TestCase):
 
 
 class DocumentationTests(unittest.TestCase):
+    def test_workiq_entry_points_allow_missing_tenant_metadata(self):
+        rules = PLUGIN / "skills/daily-briefing/references"
+        entry_points = [
+            PLUGIN / "skills/briefing-source-research/SKILL.md",
+            PLUGIN / "skills/daily-agenda/SKILL.md",
+            *(rules / name for name in (
+                "shared-rules.md", "run-local.md", "todo-browser.md",
+            )),
+        ]
+        instructions = {str(p.relative_to(PLUGIN)): p.read_text(encoding="utf-8") for p in entry_points}
+        for name, text in instructions.items():
+            with self.subTest(entry=name):
+                normalized = " ".join(text.lower().split())
+                self.assertRegex(normalized, r"missing (?:connection )?tenant metadata (?:alone )?(?:does not|never) block")
+
+        removed_gates = re.compile(
+            r"identity_unverified|tenant-verified|verified tenant|"
+            r"verify the (?:microsoft|signed-in) tenant before collect|"
+            r"reverify tenant/account|unverifiable tenant stops|"
+            r'"tenant_verified"\s*:\s*true',
+            re.I,
+        )
+        for path in files({".md", ".json"}):
+            with self.subTest(path=path.relative_to(PLUGIN)):
+                self.assertIsNone(removed_gates.search(" ".join(path.read_text(encoding="utf-8").split())))
+
+    def test_research_and_collection_evidence_record_user_managed_trust(self):
+        research = PLUGIN / "skills/briefing-source-research/SKILL.md"
+        collect = PLUGIN / "skills/daily-briefing/references/phase-1-collect.md"
+        identities = []
+        for path in (research, collect):
+            documents = [json.loads(block) for block in re.findall(
+                r"```json\n(.*?)\n```", path.read_text(encoding="utf-8"), re.S)]
+            identity = next(doc["identity"] for doc in documents if "identity" in doc)
+            self.assertEqual(identity["connection_trust"], "user_managed")
+            self.assertEqual(set(identity), {"connection_trust", "account"})
+            self.assertNotIn("display", identity["account"].lower())
+            identities.append(identity)
+        self.assertEqual(identities[0], identities[1])
+
+    def test_connection_trust_keeps_account_source_and_authentication_guards(self):
+        rules = PLUGIN / "skills/daily-briefing/references"
+        browser = " ".join((rules / "todo-browser.md").read_text(encoding="utf-8").split())
+        self.assertIn("exact WorkIQ account is unavailable or the UI account does not match it, block To Do", browser)
+        self.assertIn("after this exact account match", browser)
+        shared = (rules / "shared-rules.md").read_text(encoding="utf-8")
+        for guard in ("Actual authentication failures and access denials", "config.scope.blocked_domains",
+                      "config.scope.excluded_senders", "config.microsoft_tenant_id", "tenantId"):
+            self.assertIn(guard, shared)
+        provider = PLUGIN / "skills/briefing-source-research/references/providers/microsoft-365.md"
+        provider_text = " ".join(provider.read_text(encoding="utf-8").split())
+        self.assertIn("including `originTenantInfo`, does not block reads", provider_text)
+        self.assertIn("unsupported `tenantId` field", provider_text)
+        self.assertIn("not authentication proof", provider_text)
+
     def test_all_json_files_parse(self):
         for path in files({".json"}):
             with self.subTest(path=path.relative_to(PLUGIN)):
@@ -143,11 +198,40 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("Test-BriefingSsmlFile.ps1", ssml)
         for script in ("ssml-tools.ps1", "Test-BriefingSsmlFile.ps1"):
             self.assertTrue((podcast_root / "scripts" / script).is_file(), script)
-        scout = json.loads((PLUGIN / "adapters/scout/automation.json").read_text(encoding="utf-8-sig"))
-        self.assertIn(r"daily-briefing-podcast\references\ssml-generation.md", scout["steps"][3]["prompt"])
+        publish = (PLUGIN / "skills/daily-briefing/references/phase-4-publish-briefing.md").read_text(encoding="utf-8")
+        self.assertIn("../../daily-briefing-podcast/SKILL.md", publish)
+        self.assertIn("content from context", publish)
         for path in files(include_self=False):
             with self.subTest(path=path.relative_to(PLUGIN)):
                 self.assertNotIn("skills/ssml-generation", path.read_text(encoding="utf-8-sig").replace("\\", "/"))
+
+    def test_local_hosts_use_harness_paths_without_adapter_bindings(self):
+        skill_root = PLUGIN / "skills/daily-briefing"
+        skill = (skill_root / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn(r"SKILL\references", skill)
+        validator = re.search(r'python "<SKILL>\\([^"]+)" "<DATA>\\config.json"', skill)
+        self.assertIsNotNone(validator)
+        self.assertEqual((skill_root / validator[1].replace("\\", "/")).resolve(),
+                         PLUGIN / "configuration/validate_config.py")
+        self.assertEqual({p.name for p in (PLUGIN / "docs/hosts").glob("*.md")},
+                         {"README.md", "local.md"})
+        self.assertFalse(any(p.is_file() for p in (PLUGIN / "adapters").rglob("*")))
+        for path in files({".md", ".json"}):
+            with self.subTest(path=path.relative_to(PLUGIN)):
+                text = path.read_text(encoding="utf-8")
+                self.assertNotIn("PLUGIN_ROOT", text)
+                self.assertNotIn("HOST_TEAMS_RELAY", text)
+                self.assertNotIn("teamsNotify", text)
+
+    def test_local_delivery_keeps_single_owner_and_write_guards(self):
+        rules = PLUGIN / "skills/daily-briefing/references"
+        delivery = (rules / "teams-delivery.md").read_text(encoding="utf-8")
+        for guard in ("duplicate_owner", "self_chat_unverified", "intent",
+                      "config.delivery.teams.enabled", "Effective mode is `persist`",
+                      "uncertain", "Never re-send an earlier"):
+            self.assertIn(guard, delivery)
+        runner = (rules / "run-local.md").read_text(encoding="utf-8")
+        self.assertIn("The only permitted Teams post is the opt-in self-chat delivery", runner)
 
     def test_text_files_have_no_trailing_whitespace_and_end_with_newline(self):
         for path in files():

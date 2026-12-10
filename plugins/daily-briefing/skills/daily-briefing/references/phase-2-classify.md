@@ -52,7 +52,7 @@ A `deadline_candidate` is a `deadline_action` only when all of these are true:
 1. The sender is internal Microsoft: HR, events, org, site or team admins, management, an organisation in `config.org_radar.organisations`, global company communications, compliance or learning. The mail goes to the user or to a group of the user. Mail that a rule moved counts.
 2. Each recipient must do a concrete personal action: register, sign up, enroll or RSVP by link or form (Christmas party, team or org event, offsite, all-hands with registration, internal training); submit a form, nomination, survey or self-assessment that the user must complete; complete mandatory training or compliance; meet an HR, benefits or admin deadline.
 3. The mail states a deadline date that is today or later.
-4. It is not done: no `done_evidence`, no confirmation, no accepted invite for the event (see `workiq_list_events` in "Tool facts"), no completed training.
+4. It is not done: no `done_evidence`, no confirmation, no accepted invite for the event (see [calendar response semantics](../../briefing-source-research/references/calendar.md)), no completed training.
 
 These are not deadline actions: external or vendor marketing, external webinars, optional surveys without a date, past deadlines, actions for other roles, countries or sites, and invites without a deadline (to accept or decline is calendar administration).
 
@@ -68,7 +68,7 @@ For each clear commitment and each deadline action:
 
 1. Done: `done_evidence` for this item → status `fulfilled`. No task.
 2. Calendar: the committed activity is itself a calendar event (meeting, call, workshop, presentation, review, appointment, focus block) → `tracked_elsewhere: calendar`. A promise to set up a meeting that now exists → `fulfilled`.
-3. A different deliverable is not tracked because a related meeting exists. "Send the deck after the meeting" stays a task. A registration deadline is not tracked by the event invite, unless the invite counts as accepted (see "Tool facts") or the user registered.
+3. A different deliverable is not tracked because a related meeting exists. "Send the deck after the meeting" stays a task. A registration deadline is not tracked by the event invite, unless the invite counts as accepted (see [calendar response semantics](../../briefing-source-research/references/calendar.md)) or the user registered.
 4. The same item exists in the collected To Do lists, in Planner, or as a work item, PR or issue that a message shows as assigned to the user → `tracked_elsewhere: <system>`. Do not infer a complete inventory of unconfigured lists or Planner.
 5. A possible match that you are not sure about → decision `create | ignore` with the reason.
 

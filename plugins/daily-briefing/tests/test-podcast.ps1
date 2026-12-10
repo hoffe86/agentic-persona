@@ -270,15 +270,9 @@ try {
         Assert (-not $content.Contains($testState.Token) -and $content -notmatch "SYNTHETIC") "Podcast outcomes must not contain tokens, Azure CLI output or service responses."
     }
 
-    $adapters = Join-Path $root "adapters"
     $rules = Join-Path $root "skills\daily-briefing\references"
-    $definition = Get-Content -LiteralPath (Join-Path $adapters "scout\automation.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-    Assert ($definition.steps.Count -eq 4) "Keep the four-phase native template."
-    Assert (-not $definition.enabled) "Tests must not enable an automation."
-    $publish = $definition.steps[3].prompt
-    Assert ($publish.Contains("daily-briefing-podcast\SKILL.md")) "Scout publish must load the podcast skill."
-    Assert ($publish.Contains("Never call Speech in dry_run")) "Scout must preserve the no-cost dry run."
     $runner = Get-Content -LiteralPath (Join-Path $rules "run-local.md") -Raw -Encoding UTF8
+    Assert ($runner.Contains("shared-rules.md")) "Local runner must load the shared rules."
     $phases = @("phase-1-collect.md", "phase-2-classify.md", "phase-3-persist-tasks.md", "phase-4-publish-briefing.md")
     $lastPosition = -1
     for ($index = 0; $index -lt $phases.Count; $index++) {
@@ -287,26 +281,18 @@ try {
         $position = $runner.IndexOf($phase)
         Assert ($position -gt $lastPosition) "Local runner must load $phase in order."
         $lastPosition = $position
-        $step = $definition.steps[$index].prompt
-        Assert ($step.Contains($phase) -and $step.Contains("shared-rules.md")) "Scout step must load the shared rules and $phase."
-        Assert ($step.Contains("<PLUGIN_ROOT>\skills\daily-briefing\references\hosts\scout.md")) "Scout must load its host rules after compaction."
-        Assert ($step -notmatch 'C:\\Users\\') "Scout template must use placeholders, not profile paths."
-        foreach ($reference in [regex]::Matches($step, '<PLUGIN_ROOT>\\(?<path>[^\s<>,;"'']+?\.md)\b')) {
-            $relativePath = $reference.Groups["path"].Value
-            Assert (Test-Path -LiteralPath (Join-Path $root $relativePath) -PathType Leaf) "Scout references a missing file: $relativePath."
-        }
     }
 
     $entryPath = Join-Path $root "docs\hosts\local.md"
     $entry = Get-Content -LiteralPath $entryPath -Raw -Encoding UTF8
     Assert ($entry.Contains("daily-briefing:daily-briefing") -and $entry.Contains("references/run-local.md")) "Local hosts must use the agent and shared runner."
-    Assert ($entry.Contains("HOST_TEAMS_RELAY = off")) "Local entry must bind the Teams delivery owner."
-    Assert (-not $entry.Contains("PLUGIN_ROOT =")) "Local callers must not bind the plugin path."
+    Assert ($entry.Contains("DATA =")) "Local entry must bind the private data directory."
+    Assert ($entry.Contains("caller supplies only DATA")) "Local callers must not supply host relay or plugin path bindings."
     Assert ($entry -notmatch 'C:\\Users\\') "Local host setup must not depend on a user's profile path."
 
     $documents = @(
         (Join-Path $root "README.md")
-    ) + @(Get-ChildItem -LiteralPath (Join-Path $root "docs"), $adapters, (Join-Path $root "skills") -Filter "*.md" -Recurse | Select-Object -ExpandProperty FullName)
+    ) + @(Get-ChildItem -LiteralPath (Join-Path $root "docs"), (Join-Path $root "skills") -Filter "*.md" -Recurse | Select-Object -ExpandProperty FullName)
     foreach ($document in $documents) {
         $text = [regex]::Replace((Get-Content -LiteralPath $document -Raw -Encoding UTF8), '(?s)```.*?```|`[^`\r\n]*`', '')
         foreach ($link in [regex]::Matches($text, '\]\((?<path>[^)\r\n]+)\)')) {

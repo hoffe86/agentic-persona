@@ -2,7 +2,7 @@
 
 This page covers the two local hosts. Both run the same
 [local runner](../../skills/daily-briefing/references/run-local.md), which holds
-the runtime rules. There is no Scout template import or copied phase logic.
+the runtime rules. There is no copied phase logic.
 
 | Host | Meaning |
 |---|---|
@@ -18,14 +18,13 @@ that the user configures:
 ```text
 Use the daily-briefing:daily-briefing agent to run the Daily Briefing.
 DATA = <private local data directory>
-HOST_TEAMS_RELAY = off
 ```
 
 Replace the placeholders before use. Follow the [common host contract](README.md)
-for tenant verification, permissions, credentials and an authorized dry run.
+for user-managed WorkIQ connection trust, permissions, credentials and an authorized dry run.
 The agent's native `skills` field preloads its skills into context. The Briefing
 skill uses the supplied base directory to resolve its runner and resources. The
-caller does not supply PLUGIN_ROOT. DATA and HOST_TEAMS_RELAY are not JSON options.
+caller supplies only DATA, which is not a JSON option.
 
 ## Per-host differences
 
@@ -36,7 +35,7 @@ caller does not supply PLUGIN_ROOT. DATA and HOST_TEAMS_RELAY are not JSON optio
 | Separate sign-ins | The app and Microsoft 365 connector sign-ins do not authenticate `az` or the browser. | Copilot, GitHub and Microsoft 365 sign-ins do not authenticate `az` or the browser. |
 | Results | Returned in the app session. | Returned in the local session and private files. Nothing goes to GitHub. |
 
-Both hosts use `HOST_TEAMS_RELAY = off`. The opt-in
+The opt-in
 [self-chat delivery](../../skills/daily-briefing/references/teams-delivery.md)
 is the only Teams post, and only when its tools and account checks pass.
 To Do uses the [browser adapter](../../skills/daily-briefing/references/todo-browser.md)

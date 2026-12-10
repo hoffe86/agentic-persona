@@ -20,25 +20,22 @@ memories.
 
 ## Bindings
 
-On Copilot hosts, bind `SKILL` to this skill's harness-provided base directory.
-Derive `PLUGIN_ROOT` as its grandparent and
-`RULES` as `SKILL\references`. Do not require PLUGIN_ROOT from the caller or
-search for another plugin copy. A missing harness base directory stops the
-run. Scout's native file-based adapter supplies its paths in the step prompt.
+Bind `SKILL` to this skill's harness-provided base directory and
+`RULES` to `SKILL\references`. Do not require a plugin path from the caller or
+search for another plugin copy. A missing harness base directory stops the run.
 Use preloaded skill content for hand-offs. Outside the preloading agent, use
 the harness `skill` tool for a needed skill not yet in context.
 Links below locate documentation, not a way to load skills.
 
 | Binding | Value |
 |---|---|
-| `PLUGIN_ROOT` | Derived installed plugin directory; supplied by the Scout adapter only. |
-| `RULES` | `SKILL\references` on Copilot; `<PLUGIN_ROOT>\skills\daily-briefing\references` on Scout. |
+| `SKILL` | This skill's harness-provided base directory. |
+| `RULES` | `SKILL\references`. |
 | `DATA` | Private folder outside any repository with `config.json`. |
-| `HOST_TEAMS_RELAY` | `on` if the host relays the final output to Teams itself, `off` otherwise. Required only when Teams delivery is enabled. |
 
 Missing bindings stop the run. Never search for DATA. Never print config,
 state or source content in chat. Check a config only with
-`python "<PLUGIN_ROOT>\configuration\validate_config.py" "<DATA>\config.json"`.
+`python "<SKILL>\..\..\configuration\validate_config.py" "<DATA>\config.json"`.
 
 ## Phases
 
@@ -50,7 +47,7 @@ state or source content in chat. Check a config only with
 | 3 Persist tasks | [phase-3-persist-tasks.md](references/phase-3-persist-tasks.md) | To Do tasks (persist mode only), write journal, `03-persist.json` |
 | 4 Publish | [phase-4-publish-briefing.md](references/phase-4-publish-briefing.md), [briefing-template.md](references/briefing-template.md), [podcast skill](../daily-briefing-podcast/SKILL.md), [teams-delivery.md](references/teams-delivery.md) | Report, podcast sidecars, optional Teams post, state, outcome summary |
 
-A local host without its own step runner follows [run-local.md](references/run-local.md).
+Local hosts follow [run-local.md](references/run-local.md).
 Each phase reads its inputs from files, not from the conversation. Phases 1–3
 output one status line. Phase 4 always runs and outputs the outcome summary.
 Offline helpers: [todo_ui.py](scripts/todo_ui.py) checks normalized To Do

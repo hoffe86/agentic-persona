@@ -5,7 +5,9 @@ Read-only. Microsoft To Do is read only through the browser UI contract in
 plugin first, supported Playwright UI tools as fallback. There is no WorkIQ To
 Do, Graph or private API path, and no sign-in by the agent.
 
-1. Verify the browser's To Do account against the verified Microsoft identity.
+1. Match the browser's exact To Do account to the signed-in WorkIQ account
+   from supported metadata. No tenant proof is required; missing tenant
+   metadata alone does not block the check.
 2. Discover the list names. Find exactly one target list; read its open and
    completed tasks, and open tasks of the configured evidence lists.
 3. Read task details and full notes with stable UI locators. Prove completeness

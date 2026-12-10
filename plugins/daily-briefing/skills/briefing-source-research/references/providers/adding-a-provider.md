@@ -8,10 +8,12 @@ here, and no category reference may assume one.
 A new provider is a reference file in this folder plus tests. It is supported
 only when all of these exist:
 
-1. **Identity.** How the provider proves the signed-in account and tenant or
-   workspace, and how that identity is matched to `config.microsoft_tenant_id`
-   or a new, explicitly configured scope rule. Scope rules are never weakened:
-   customer and other-tenant data stays out.
+1. **Identity.** How the provider exposes the signed-in account, and who
+   maintains the tenant or workspace selection. WorkIQ uses user-managed
+   connection trust, not runtime tenant proof. Document source filtering
+   against `config.microsoft_tenant_id` where metadata is available, or a new,
+   explicitly configured scope rule. Configuration is not authentication proof.
+   Customer systems and explicit other-tenant sources stay out of scope.
 2. **Operation map.** For each category it serves, the logical operation, the
    actual connected tool and its paging contract.
 3. **Evidence mapping.** How returned fields become the evidence shape of the
