@@ -15,7 +15,7 @@
     },
     "microsoft_tenant_id": {
       "type": "string",
-      "description": "Verified Microsoft tenant ID the host must prove before collection.",
+      "description": "User's Microsoft tenant ID for explicit source filtering where metadata is available. Not authentication proof; the user maintains the correct WorkIQ connection.",
       "minLength": 1
     },
     "timezone": {

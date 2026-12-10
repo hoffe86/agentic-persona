@@ -35,7 +35,8 @@ Do not apply the answers here. Save `collect/decisions.json`.
 
 1. Use the browser plugin, or available Playwright UI tools, exactly as
    [todo-browser.md](todo-browser.md) defines. Verify the To Do UI account
-   against the tenant-verified M365 account. Do not use WorkIQ To Do tools.
+   against the exact signed-in WorkIQ account, without requiring tenant proof.
+   Do not use WorkIQ To Do tools.
 2. Discover all list names in the UI. Find exactly one ordinary target list.
    Read its open and completed tasks and open tasks in configured evidence lists.
 3. Read task details and full notes; retain the normalized fields, stable UI
@@ -57,7 +58,12 @@ Do not apply the answers here. Save `collect/decisions.json`.
 Blocks 6–11 call the read-only [briefing-source-research](../../briefing-source-research/SKILL.md)
 skill and follow its evidence rules. On Copilot, use this plugin's skill
 content from context, not a file read. Stop if it is missing or its source
-is unclear. Scout uses its file-based adapter. Pass the verified identity,
+is unclear. Scout uses its file-based adapter. Pass the identity with
+`connection_trust: "user_managed"` and the exact signed-in account identifier
+(or `null` if unavailable), plus `config.microsoft_tenant_id` for explicit
+source filtering, not authentication proof. Keep the returned identity in
+`01-collect.json`; downstream consumers use the account for matching, not
+tenant proof. Also pass
 `config.timezone`, the windows from section 2 and the limits and selections
 named in each block. Map its coverage states to `coverage`: `complete` and
 `empty` set `complete: true`; `incomplete`, `denied` and `missing` set
@@ -164,6 +170,7 @@ Merge the block files with Python into `runs/<run_id>/01-collect.json`:
   "status": "ok|partial|blocked",
   "errors": [],
   "run_id": "", "mode": "", "started": "", "until": "",
+  "identity": { "connection_trust": "user_managed", "account": "<exact signed-in account identifier>" },
   "windows": { "<source>": "<since>" },
   "coverage": [ { "source": "mail:Inbox/Organisation", "tier": "priority", "rules": [], "items": 0, "bodies_read": 0, "complete": true, "processed_until": null, "error": null } ],
   "scope_skips": { "excluded_senders": 0, "other_tenant": 0 },

@@ -26,12 +26,15 @@ for To Do reads, writes or verification. Read this file before either phase.
    Discover controls from fresh snapshots and accessible names; never hard-code
    unobserved selectors, task URLs or DOM IDs. Refresh after navigation/stale
    refs. A snapshot omission is not proof that no task exists.
-4. Verify the M365 connection's tenant against `config.microsoft_tenant_id`
-   and obtain its exact signed-in account identifier from supported account
-   metadata. Match that account to the To Do UI's account menu. A display name,
+4. Obtain the authenticated WorkIQ connection's exact signed-in account
+   identifier from supported account metadata. Match that account to the
+   To Do UI's account menu. No tenant proof is required first; the user
+   maintains the correct WorkIQ tenant. Missing tenant metadata alone does
+   not block this account check. A display name,
    email domain, personal Microsoft account or another browser tab's sign-in
-   is insufficient. If the UI account cannot be tied to the verified tenant
-   and account, block To Do. Record `account_verified` only after this check.
+   is insufficient. If the exact WorkIQ account is unavailable or the UI
+   account does not match it, block To Do. Record `account_verified` only
+   after this exact account match; it does not assert tenant verification.
 5. Authentication, MFA, CAPTCHA, consent and origin approvals remain user-driven.
    Never enter credentials, recover tokens, inspect cookies/storage/profiles,
    make `fetch`/Graph/private API calls, use network interception or inspect

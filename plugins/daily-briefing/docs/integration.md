@@ -123,9 +123,11 @@ written briefing and tasks are unaffected.
 On Copilot hosts an opt-in step posts one short sanitized summary with verified
 web links to the report and podcast into the user's own Teams self-chat (see
 the [delivery contract](../skills/daily-briefing/references/teams-delivery.md)).
-It requires a supported Teams chat tool on the same verified account and
-tenant, never sends in `dry_run`, records the send intent and returned
-evidence, and holds an uncertain send for reconciliation. On Scout the native
+It requires a supported Teams chat tool on the same exact signed-in WorkIQ
+account and a self-chat URL matching the configured source tenant filter,
+not proof of the connection's tenant. It never sends in `dry_run`, records the
+send intent and returned evidence, and holds an uncertain send for reconciliation.
+On Scout the native
 relay sends the outcome summary instead, so the plugin does not post.
 
 ## Verification status

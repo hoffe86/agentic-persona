@@ -79,7 +79,7 @@ defaults.
 | Setting | Type / allowed values | Required? | Purpose and actual default or missing behavior |
 |---|---|---|---|
 | `mode` | String: `dry_run` or `persist` | Yes | Selects state and write behavior. No default. Phase 1 copies it to `current-run.json`. The podcast wrapper rejects an invalid or missing mode as a failed podcast outcome. |
-| `microsoft_tenant_id` | String identifying the user's Microsoft tenant; use its verified tenant ID, normally a GUID | Yes | The host must verify its signed-in tenant against this value before collection. No default; an unverifiable tenant stops collection. No configurable customer-tenant exception. |
+| `microsoft_tenant_id` | String identifying the user's Microsoft tenant, normally a GUID | Yes | Explicit source filter where tenant metadata is available, including the Teams delivery chat URL check. No default. Not authentication proof; the user chooses and maintains the correct WorkIQ connection. Missing connection tenant metadata does not block collection, agenda or To Do account matching. No configurable customer-tenant exception. |
 | `timezone` | String naming the local timezone understood by the runner/host | Yes | Used for absolute local dates, times and briefing rendering; copied into the run metadata. No default, accepted timezone identifier list or conversion implementation is specified. Check the identifier on the selected host rather than assume Windows and IANA IDs are interchangeable. |
 | `onedrive_web_folder` | String: verified web URL of the folder corresponding to DATA | No | Phase 4 appends `/Briefings/<file name>` for report and MP3 links. If a verified web folder is not configured, it uses local file links. No URL default, discovery or upload. Omit when unavailable; empty/null handling and URL normalization are unspecified. |
 
@@ -88,6 +88,11 @@ Use a base without a trailing slash as a recommendation: the prompt specifies
 literal suffix construction, not slash trimming or URL encoding. A web link
 works only if that private local DATA folder is already synced to the matching
 OneDrive folder. A URL does not move files, grant access or verify sync.
+
+WorkIQ connection trust is user-managed. Evidence records
+`connection_trust: "user_managed"`, not a successful tenant check. Authentication
+failures and access denials still block the affected work. Independent Azure
+Speech token-tenant checks and delivery write safeguards still apply.
 
 ## Collection windows and budget (`scan`)
 
@@ -125,8 +130,10 @@ To Do uses the [browser UI contract](../skills/daily-briefing/references/todo-br
 installed browser plugin first, available Playwright tools otherwise. WorkIQ
 To Do tools are not used; WorkIQ remains available for other sources. Browser
 sign-in/origin approval and tool selection are host setup, not JSON options.
-No new config fields are needed. Match the UI's exact account to M365 metadata
-verified against `microsoft_tenant_id`; a domain or display name alone is not proof.
+No new config fields are needed. Match the UI's exact account to the signed-in
+WorkIQ account from supported metadata; a domain or display name alone is not
+proof. Missing exact account metadata blocks To Do. Missing tenant metadata
+alone does not; no tenant proof is required first.
 
 Phase 1 reads completed tasks only in the target list and incomplete tasks in
 evidence lists. Deduplication uses that actual coverage, state and in-scope
@@ -328,8 +335,9 @@ podcast outcome prevents an automatic second attempt for that run.
 | `delivery.teams.include_podcast_link` | JSON boolean | No; absent means `true` | Add the verified podcast web link when audio is `ready`. |
 
 Delivery also needs `onedrive_web_folder`: local-only or unverified links block
-it. The host must expose a supported Teams chat tool whose account and tenant
-match `microsoft_tenant_id`. Dry runs never send. See the
+it. The host must expose a supported Teams chat tool on the same exact signed-in
+WorkIQ account. The self-chat URL must match `microsoft_tenant_id`; this source
+check does not verify the connection's tenant. Dry runs never send. See the
 [delivery contract](../skills/daily-briefing/references/teams-delivery.md).
 
 ## Modes, concurrency and privacy

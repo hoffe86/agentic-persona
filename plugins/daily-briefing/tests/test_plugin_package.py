@@ -92,6 +92,63 @@ class ManifestTests(unittest.TestCase):
 
 
 class DocumentationTests(unittest.TestCase):
+    def test_workiq_entry_points_allow_missing_tenant_metadata(self):
+        rules = PLUGIN / "skills/daily-briefing/references"
+        entry_points = [
+            PLUGIN / "skills/briefing-source-research/SKILL.md",
+            PLUGIN / "skills/daily-agenda/SKILL.md",
+            *(rules / name for name in (
+                "shared-rules.md", "run-local.md", "hosts/scout.md", "todo-browser.md",
+            )),
+        ]
+        scout = json.loads((PLUGIN / "adapters/scout/automation.json").read_text(encoding="utf-8"))
+        instructions = {str(p.relative_to(PLUGIN)): p.read_text(encoding="utf-8") for p in entry_points}
+        instructions["Scout collection prompt"] = scout["steps"][0]["prompt"]
+        for name, text in instructions.items():
+            with self.subTest(entry=name):
+                normalized = " ".join(text.lower().split())
+                self.assertRegex(normalized, r"missing (?:connection )?tenant metadata (?:alone )?(?:does not|never) block")
+
+        removed_gates = re.compile(
+            r"identity_unverified|tenant-verified|verified tenant|"
+            r"verify the (?:microsoft|signed-in) tenant before collect|"
+            r"reverify tenant/account|unverifiable tenant stops|"
+            r'"tenant_verified"\s*:\s*true',
+            re.I,
+        )
+        for path in files({".md", ".json"}):
+            with self.subTest(path=path.relative_to(PLUGIN)):
+                self.assertIsNone(removed_gates.search(" ".join(path.read_text(encoding="utf-8").split())))
+
+    def test_research_and_collection_evidence_record_user_managed_trust(self):
+        research = PLUGIN / "skills/briefing-source-research/SKILL.md"
+        collect = PLUGIN / "skills/daily-briefing/references/phase-1-collect.md"
+        identities = []
+        for path in (research, collect):
+            documents = [json.loads(block) for block in re.findall(
+                r"```json\n(.*?)\n```", path.read_text(encoding="utf-8"), re.S)]
+            identity = next(doc["identity"] for doc in documents if "identity" in doc)
+            self.assertEqual(identity["connection_trust"], "user_managed")
+            self.assertEqual(set(identity), {"connection_trust", "account"})
+            self.assertNotIn("display", identity["account"].lower())
+            identities.append(identity)
+        self.assertEqual(identities[0], identities[1])
+
+    def test_connection_trust_keeps_account_source_and_authentication_guards(self):
+        rules = PLUGIN / "skills/daily-briefing/references"
+        browser = " ".join((rules / "todo-browser.md").read_text(encoding="utf-8").split())
+        self.assertIn("exact WorkIQ account is unavailable or the UI account does not match it, block To Do", browser)
+        self.assertIn("after this exact account match", browser)
+        shared = (rules / "shared-rules.md").read_text(encoding="utf-8")
+        for guard in ("Actual authentication failures and access denials", "config.scope.blocked_domains",
+                      "config.scope.excluded_senders", "config.microsoft_tenant_id", "tenantId"):
+            self.assertIn(guard, shared)
+        provider = PLUGIN / "skills/briefing-source-research/references/providers/microsoft-365.md"
+        provider_text = " ".join(provider.read_text(encoding="utf-8").split())
+        self.assertIn("including `originTenantInfo`, does not block reads", provider_text)
+        self.assertIn("unsupported `tenantId` field", provider_text)
+        self.assertIn("not authentication proof", provider_text)
+
     def test_all_json_files_parse(self):
         for path in files({".json"}):
             with self.subTest(path=path.relative_to(PLUGIN)):

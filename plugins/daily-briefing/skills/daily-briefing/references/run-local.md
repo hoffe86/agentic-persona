@@ -31,8 +31,11 @@ session. Scout uses its native template and [hosts/scout.md](hosts/scout.md).
      local WorkIQ command. Never assume Scout's CLI path.
    - To Do: only `todo-browser.md`.
    Do not manufacture parameters, fields, links or tenant identity.
-4. Check the signed-in tenant against `config.microsoft_tenant_id`; stop if it
-   cannot be verified. Do not import the Scout template, sign in, change
+4. Use the user-selected authenticated WorkIQ connection. The user maintains
+   the correct tenant; missing tenant metadata does not block the run.
+   Obtain the exact signed-in account identifier from supported metadata for
+   To Do matching. Keep actual authentication failures and access denials.
+   Do not import the Scout template, sign in, change
    settings, create or change a schedule or broaden permissions during a run.
 5. Require local file reads/writes, PowerShell and Python. Missing To Do
    prerequisites block To Do; other source gaps follow the shared rules.

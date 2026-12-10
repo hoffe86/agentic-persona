@@ -32,9 +32,13 @@ The scheduled four-phase run with tasks, report and podcast is the
    guess the date.
 2. Timezone: the user's private config `timezone` when the user names the
    DATA folder, otherwise the runtime's local timezone.
-3. Identity: the Microsoft tenant verified by the provider. When the user
-   names DATA, also check it against `microsoft_tenant_id` without printing the
-   config.
+3. Identity: the user-selected authenticated WorkIQ connection, with
+   `connection_trust: "user_managed"` and its exact signed-in account identifier
+   from supported metadata, or `null` if unavailable. The user maintains the
+   correct tenant; missing tenant metadata does not block the agenda.
+   Authentication failures and access denials remain coverage gaps. When the
+   user names DATA, use `microsoft_tenant_id` only to filter explicit source
+   tenant mismatches, not as authentication proof. Do not print the config.
 
 ## Sources
 

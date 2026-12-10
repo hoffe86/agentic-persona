@@ -53,7 +53,7 @@ Exactly one component may post a run's Teams message:
 | Host | Owner | Plugin `delivery.teams.enabled` |
 |---|---|---|
 | Scout with `teamsNotify` | Scout's native relay of the step summary. | With `HOST_TEAMS_RELAY = on` phase 4 never posts; an enabled setting records `blocked` (`duplicate_owner`). |
-| Copilot desktop, GitHub Copilot | The plugin's opt-in [self-chat delivery](../../skills/daily-briefing/references/teams-delivery.md). | Must be `true`, and the host must expose a supported Teams chat tool whose account and tenant prove to match `config.microsoft_tenant_id`. |
+| Copilot desktop, GitHub Copilot | The plugin's opt-in [self-chat delivery](../../skills/daily-briefing/references/teams-delivery.md). | Must be `true`; requires a supported Teams chat tool on the same exact signed-in WorkIQ account and a self-chat URL matching `config.microsoft_tenant_id`. No connection tenant proof is required. |
 
 Self-chat delivery posts a short sanitized summary with verified web links only;
 [teams-delivery.md](../../skills/daily-briefing/references/teams-delivery.md)
@@ -72,6 +72,13 @@ may supply typed reads. Unattended execution needs permissions granted during
 setup, without blanket approval of mail or calendar writes or arbitrary
 network calls.
 
+The user chooses and maintains the correct WorkIQ tenant. Hosts trust the
+user-selected authenticated connection without runtime tenant proof.
+Missing tenant metadata does not block collection or agenda. Authentication
+failures and access denials still block affected work. Use
+`config.microsoft_tenant_id` to filter explicit source tenant mismatches when
+metadata is available; configuration is not authentication proof.
+
 ## To Do browser setup
 
 Activate/connect the app's bundled Browser plugin in the actual runner host,
@@ -82,9 +89,10 @@ skill. Playwright has separate tabs, refs and browser profiles; discover
 its schemas rather than assuming it shares the user's plugin session.
 
 The user must sign in to Microsoft To Do in that browser context with the
-same account that connected M365 metadata proves belongs to
-`config.microsoft_tenant_id`. Verify the UI account menu, not just a display
-name or email domain. Personal/customer accounts, an unprovable identity,
+same exact signed-in WorkIQ account from supported account metadata.
+Verify the UI account menu, not just a display name or email domain.
+Missing tenant metadata alone does not block this match. Personal/customer
+accounts, missing exact account metadata, an account mismatch,
 duplicate list names and missing task-detail controls block the affected work.
 M365/WorkIQ sign-in alone does not authenticate a browser. The agent never
 enters credentials, accepts MFA/consent, reads browser storage or calls Graph
@@ -211,7 +219,7 @@ establish host scheduling, M365 or Azure sign-in, RBAC, permissions, Teams
 self-chat tools, plugin canvas discovery, live model-written SSML, speech
 quality or OneDrive sync.
 
-At setup, check each host separately: tools and tenant identity, the separate
+At setup, check each host separately: tools and the user-selected WorkIQ connection, the separate
 To Do browser account/list/virtualized traversal, runner environment, local
 files, scheduler/timezone, and a user-authorized dry run.
 Confirm no To Do writes, Teams send, Azure CLI token command or Speech request in dry-run mode. A real synthesis

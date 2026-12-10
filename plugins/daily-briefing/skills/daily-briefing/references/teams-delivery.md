@@ -25,11 +25,15 @@ uses this delivery sets its relay off.
 
 ## Self-chat verification
 
-1. Use the verified identity from phase 1: account object ID or UPN and
-   `config.microsoft_tenant_id`.
+1. Use the exact signed-in WorkIQ account from phase 1: account object ID or
+   UPN, not a display name. Match the delivery tool's account to it; missing
+   account metadata or a mismatch blocks delivery. Connection trust is
+   user-managed; do not require WorkIQ tenant proof. Keep
+   `config.microsoft_tenant_id` for the self-chat source filter below.
 2. List the user's chats with a connected read tool. The self-chat is the chat
    whose type is a one-on-one or self chat, whose web URL tenant ID equals the
-   configured tenant, and whose only member is the verified user.
+   configured tenant, and whose only member is that exact user. This chat
+   check is a write safeguard, not verification of the connection's tenant.
 3. Exactly one match is required. Zero or several matches mean
    `self_chat_unverified`. Never create a chat and never pick a chat by title.
 

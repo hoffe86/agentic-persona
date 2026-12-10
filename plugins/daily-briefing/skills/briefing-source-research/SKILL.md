@@ -27,13 +27,18 @@ research; do not guess them from memories or earlier runs.
 | `categories` | Yes | Subset of `mail`, `calendar`, `instant_messaging`, `call_meeting_transcripts`, `documents`, `tasks`. |
 | `window` | Yes | `[since, until)` as absolute timestamps. Each category reference may narrow it (for example transcripts never older than 7 days). |
 | `timezone` | Yes | IANA or host-supported identifier used for absolute local dates. |
-| `identity` | Yes | The verified Microsoft tenant ID and the signed-in account proven by the provider. |
+| `identity` | Yes | The user-selected authenticated connection, with `connection_trust: "user_managed"` and its exact signed-in account identifier from supported metadata, or `null` when unavailable. |
+| `microsoft_tenant_id` | When DATA is supplied | Configured source tenant filter for available metadata, not proof of the connection's tenant. |
 | `limits` | Yes | Per-category limits, for example the full-body budget, page caps and maximum transcript segments. |
 | `selection` | Per category | Folder tiers, team selection, task lists and keywords from the caller's configuration. |
 | `output` | No | A private folder for evidence block files. Without it, evidence stays in the response. |
 
-Verify the identity first. If the provider cannot prove the signed-in tenant,
-return every category as `denied` with reason `identity_unverified`.
+The user is responsible for choosing and maintaining the correct WorkIQ
+tenant. Trust that authenticated connection; do not require runtime tenant
+proof. Missing tenant metadata does not block collection or deny a category.
+Actual authentication failures and access denials remain `denied`; never
+repair sign-in or consent during research. Missing exact account metadata
+blocks only operations that need it, including To Do account matching.
 
 ## Coverage states
 
@@ -45,7 +50,7 @@ team, meeting set, task list) with exactly one state:
 | `complete` | All pages, bodies and segments in the window were read. Zero items is a valid complete result. |
 | `empty` | The source was read completely and returned no items in the window. |
 | `incomplete` | Some pages, bodies or segments were read; the rest were capped, cut off or failed. Record `processed_until` when a cursor can resume. |
-| `denied` | The provider refused access, the identity check failed, or the operation is outside the allowed tenant. |
+| `denied` | Authentication failed, the provider refused access, a required account match failed, or the operation is outside the allowed source scope. Missing tenant metadata alone is not a denial. |
 | `missing` | No connected tool provides this source, or the source does not exist yet (for example a transcript that is not published). |
 
 Never turn `missing`, `denied` or `incomplete` into an empty list. Callers use
@@ -53,9 +58,13 @@ these states for partial runs, cursor retention and run health.
 
 ## Evidence rules
 
-1. Use only the verified Microsoft tenant. Skip chats, teams and channels of
-   another tenant and count them as scope skips. Never open customer systems
-   or links from blocked domains; you may pass such links through as text.
+1. Use the user-selected Microsoft connection, never a customer account.
+   When source tenant metadata is available, compare it with the caller's
+   configured `microsoft_tenant_id` and skip other-tenant sources. Without DATA,
+   use the connected tenant ID only if available; do not invent one. Count
+   explicit mismatches as scope skips. Configuration sets a source filter,
+   not authentication proof. Never open customer systems or links from blocked
+   domains; you may pass such links through as text.
 2. Keep evidence small: IDs, timestamps, sender or organizer, subject or
    title, returned deep link, and only the verbatim text the caller needs.
 3. Preserve sensitivity. A restricted label means `labelled`; missing or
@@ -94,13 +103,19 @@ Return one JSON document per request (or one block file per category in the
 
 ```json
 {
-  "identity": { "tenant_verified": true, "account": "<display or UPN>" },
+  "identity": { "connection_trust": "user_managed", "account": "<exact signed-in account identifier>" },
   "window": { "since": "", "until": "", "timezone": "" },
   "coverage": [ { "category": "mail", "source": "mail:Inbox", "state": "complete", "items": 0, "processed_until": null, "reason": null } ],
   "scope_skips": { "excluded_senders": 0, "other_tenant": 0 },
   "items": { "mail": [], "calendar": [], "instant_messaging": [], "call_meeting_transcripts": [], "documents": [], "tasks": null }
 }
 ```
+
+`connection_trust` records the responsibility boundary, not a successful tenant
+check. Do not emit `tenant_verified`; no tenant verification was performed.
+Use `account: null` if supported metadata does not expose an exact identifier;
+never substitute a display name. Consumers must not gate collection on tenant
+proof or infer tenant verification from this record.
 
 Reasons contain no source text, tokens or raw service responses. The
 `daily-briefing` phase 1 file maps this evidence into its own `01-collect.json`

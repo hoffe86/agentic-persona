@@ -9,11 +9,27 @@ the named tools, not a schema for another connector.
 
 | Family | Where | Notes |
 |---|---|---|
-| Scout built-in `workiq_*` tools | Scout | Direct typed tools. Tenant via `m_m365_status` and account metadata. |
+| Scout built-in `workiq_*` tools | Scout | Direct typed tools. Connection status via `m_m365_status`; exact signed-in account via supported account metadata. No tenant proof prerequisite. |
 | Connected WorkIQ MCP | Copilot hosts | Operation discovery plus a generic `call_function`; inspect the actual schema and returned fields first. |
 | Agent 365 MCP tools | Copilot hosts | Typed reads where connected. Use only read operations. |
 | Read-only WorkIQ ask | Any host | A connected ask tool, or a local WorkIQ command configured and verified by the user during setup. Never assume a profile-local path. |
 | Browser plugin / Playwright | Any host | Only for Microsoft To Do, per the browser contract. |
+
+## Connection trust
+
+The user is responsible for choosing and maintaining the correct WorkIQ
+tenant. Use the authenticated connection with `connection_trust: "user_managed"`;
+do not try to prove its tenant against configuration. Missing or null tenant
+metadata, including `originTenantInfo`, does not block reads. Do not select
+an unsupported `tenantId` field or retry tenant discovery as a prerequisite.
+Use supported account metadata for the exact To Do account match, not a
+display name or domain. An unavailable exact account blocks To Do, not other
+source collection. Authentication failures and access denials remain failures;
+never sign in, grant consent or change the connection during a run.
+
+`microsoft_tenant_id` is an explicit source filter, not authentication proof.
+When source metadata exposes a different tenant, skip that source. Customer
+systems and blocked domains remain out of scope without tenant metadata.
 
 ## Logical operation map
 

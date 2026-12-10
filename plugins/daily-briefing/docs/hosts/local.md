@@ -22,7 +22,7 @@ HOST_TEAMS_RELAY = off
 ```
 
 Replace the placeholders before use. Follow the [common host contract](README.md)
-for tenant verification, permissions, credentials and an authorized dry run.
+for user-managed WorkIQ connection trust, permissions, credentials and an authorized dry run.
 The agent's native `skills` field preloads its skills into context. The Briefing
 skill uses the supplied base directory to resolve its runner and resources. The
 caller does not supply PLUGIN_ROOT. DATA and HOST_TEAMS_RELAY are not JSON options.
