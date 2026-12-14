@@ -48,6 +48,9 @@ Do not apply the answers here. Save `collect/decisions.json`.
    remain gaps; an LLM suggestion is briefing-only and never authorizes reads or writes.
 3. Read task details and full notes; retain the normalized fields, stable UI
    locators, selected `ui_surface`, and per-list/status completeness evidence from the UI contract.
+   Require a matched `detail_title` and explicit `due_verified` evidence.
+   Checkpoint full task records in batches, not only counts; resume traversal
+   from retained stable identities after errors.
    Record unknown/omitted details and incomplete virtualized sections as gaps,
    never as empty results. Both modes use read-only UI gestures here.
 4. Check `Ref: DB2` keys and stable UI locators. Do not translate old connector

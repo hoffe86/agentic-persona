@@ -33,6 +33,9 @@ Never use WorkIQ To Do access, direct APIs or hidden app/browser state.
    in this run folder. Include the actual `mode`, `config_mode`, `ui_surface`,
    `todo_config`, `observed_lists`, `list_resolution` and normalized UI evidence.
    Preserve actual observed names in `evidence_lists`, coverage and tasks.
+   Include the independently observed `detail_title` and `due_verified` on
+   each task; a selected row or stale pane is not full task evidence.
+   Checkpoint batches in `todo-preflight.json`, not collection's baseline.
 3. Run the local helper's `preflight` command as the UI contract defines.
    Require `allowed: true`. Missing account/list proof, incomplete sections,
    unreadable task details/journals or more than 49 open target tasks blocks
@@ -68,6 +71,8 @@ For each remaining candidate in classification order:
 3. Leave and reopen the saved task. Observe its stable URL/reference, title,
    full note ending in `Ref: DB2 <key>`, absolute due date and star state.
    Save the normalized observation in the run folder and run helper `verify`.
+   Include fresh matched `detail_title` and `due_verified` evidence after
+   reopening, as required by the shared UI contract.
 4. Only unique stable identity plus verified fields gives `created`. Add its
    key/title to the index immediately, including while its save is uncertain.
    A click, typed input, toast, disappearing editor or title row is insufficient.
