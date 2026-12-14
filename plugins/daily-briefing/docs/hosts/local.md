@@ -38,9 +38,13 @@ caller supplies only DATA, which is not a JSON option.
 The opt-in
 [self-chat delivery](../../skills/daily-briefing/references/teams-delivery.md)
 is the only Teams post, and only when its tools and account checks pass.
-To Do uses the [browser adapter](../../skills/daily-briefing/references/todo-browser.md)
-with the [browser setup](README.md#to-do-browser-setup); app, Microsoft 365,
-plugin and Playwright sessions are never assumed to be shared.
+To Do uses the [UI adapter](../../skills/daily-briefing/references/todo-browser.md):
+installed desktop app through supported computer-use tools first, then the
+Browser plugin or Playwright. Follow the [To Do setup](README.md#to-do-browser-setup).
+It selects the exact WorkIQ account, tries browser sign-in when needed, requests
+user help if it cannot complete and verifies the account menu;
+desktop, Microsoft 365, Browser plugin and Playwright sign-ins are never assumed
+to be shared.
 
 The runner is a local prompt, not a verified native import schema. Scheduling,
 connected tools and Teams self-chat tools must be checked on the installed host.

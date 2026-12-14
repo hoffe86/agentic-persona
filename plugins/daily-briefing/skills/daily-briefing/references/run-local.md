@@ -35,8 +35,11 @@ session.
    the correct tenant; missing tenant metadata does not block the run.
    Obtain the exact signed-in account identifier from supported metadata for
    To Do matching. Keep actual authentication failures and access denials.
-   Do not sign in, change settings, create or change a schedule or broaden
-   permissions during a run.
+   To Do automatically selects an existing exact matching account under
+   `todo-browser.md`, preferring the installed desktop app, then the browser.
+   If the browser needs sign-in, attempt the bounded WorkIQ-account sign-in
+   flow and request user help when it cannot complete. Do not repair the WorkIQ
+   connection, change settings, create or change a schedule or broaden permissions.
 5. Require local file reads/writes, PowerShell and Python. Missing To Do
    prerequisites block To Do; other source gaps follow the shared rules.
 6. Use one runner at a time for a shared DATA directory. Honor `lock.json`,

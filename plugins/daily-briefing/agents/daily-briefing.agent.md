@@ -39,12 +39,16 @@ stop and report it.
 If the agenda user asks to add an item to To Do, explain that only the
 Briefing run files tasks. Ask for a missing binding; never search for one.
 
-## To Do browser tools
+## To Do UI tools
 
-The To Do browser is a tool provider, not part of the skill allowlist. The
-Briefing skill's To Do browser contract defines the Browser plugin's own tool
-guide and the Playwright MCP fallback. Never switch providers to bypass a
-permission denial.
+Computer-use and browser tools are tool providers, not part of the skill
+allowlist. The Briefing skill's To Do UI contract prefers the installed desktop
+app, then the Browser plugin or Playwright MCP fallback. Load the selected
+provider's own tool guide. Match the exact WorkIQ account; if the browser needs
+sign-in, try the contract's bounded authentication flow and request user help
+if it cannot complete. Passwords, MFA and consent remain user-driven.
+Never switch providers to bypass
+a permission denial or an uncertain task mutation.
 
 ## Configuration help
 

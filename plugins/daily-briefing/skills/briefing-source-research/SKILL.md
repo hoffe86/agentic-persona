@@ -37,8 +37,11 @@ The user is responsible for choosing and maintaining the correct WorkIQ
 tenant. Trust that authenticated connection; do not require runtime tenant
 proof. Missing tenant metadata does not block collection or deny a category.
 Actual authentication failures and access denials remain `denied`; never
-repair sign-in or consent during research. Missing exact account metadata
+repair the WorkIQ connection or grant consent during research. Missing exact account metadata
 blocks only operations that need it, including To Do account matching.
+For To Do, account selection and a bounded browser sign-in attempt for the exact
+WorkIQ account follow the shared UI contract. Request user help if sign-in cannot
+complete; never enter passwords, codes or tokens, or grant consent.
 
 ## Coverage states
 
@@ -86,7 +89,7 @@ Read only the references for the requested categories:
 - [instant-messaging.md](references/instant-messaging.md) — Teams chats, channels and the mention sweep.
 - [call-meeting-transcripts.md](references/call-meeting-transcripts.md) — existing transcripts and recaps, late transcripts, speaker certainty.
 - [documents.md](references/documents.md) — comments, mentions and assignments in Office and Loop files.
-- [tasks.md](references/tasks.md) — the read-only Microsoft To Do baseline through the browser UI.
+- [tasks.md](references/tasks.md) — the read-only Microsoft To Do baseline through the desktop or browser UI.
 
 ## Providers
 

@@ -118,17 +118,23 @@ relationship between `overlap_hours`, `max_days` and `first_run_days`.
 
 | Setting | Type / allowed values | Required? | Purpose and actual default or missing behavior |
 |---|---|---|---|
-| `todo.target_list` | String: ordinary To Do list name matching exactly one list in the verified browser account | Yes | Read open and completed tasks through the UI; seed open tasks only with stable observed identity. This is the only list for creation/correction and user-confirmed completion. No default, list-ID alternative, smart-view target or automatic list creation. Missing, ambiguous or unreadable target blocks the run/writes. |
+| `todo.target_list` | String: ordinary To Do list name matching exactly one list in the verified To Do account | Yes | Read open and completed tasks through the UI; seed open tasks only with stable observed identity. This is the only list for creation/correction and user-confirmed completion. No default, list-ID alternative, smart-view target or automatic list creation. Missing, ambiguous or unreadable target blocks the run/writes. |
 | `todo.evidence_lists` | Array of strings: existing list names | Yes; `[]` for none | Read incomplete tasks from these lists as additional evidence against duplicate tasks. No default. These lists are not write targets. Missing-list failures follow coverage-gap rules, not an empty-result assumption. |
 
-To Do uses the [browser UI contract](../skills/daily-briefing/references/todo-browser.md):
-installed browser plugin first, available Playwright tools otherwise. WorkIQ
-To Do tools are not used; WorkIQ remains available for other sources. Browser
-sign-in/origin approval and tool selection are host setup, not JSON options.
-No new config fields are needed. Match the UI's exact account to the signed-in
+To Do uses the [UI contract](../skills/daily-briefing/references/todo-browser.md):
+installed desktop app through supported computer-use tools first, then the
+Browser plugin or available Playwright tools. WorkIQ To Do tools are not used;
+WorkIQ remains available for other sources. App/browser sign-in, permissions
+and tool selection are host setup, not JSON options. No new config fields are
+needed. Automatically select an exact matching account and verify
+the UI's account against the signed-in
 WorkIQ account from supported metadata; a domain or display name alone is not
 proof. Missing exact account metadata blocks To Do. Missing tenant metadata
-alone does not; no tenant proof is required first.
+alone does not; no tenant proof is required first. If browser sign-in is needed,
+try the normal flow with the known WorkIQ UPN/email and request user help when
+it cannot complete. Passwords, MFA, consent and adding accounts stay user-driven.
+Recheck the account menu after help. Never switch surfaces after an authentication
+failure, permission denial or uncertain write.
 
 Phase 1 reads completed tasks only in the target list and incomplete tasks in
 evidence lists. Deduplication uses that actual coverage, state and in-scope
@@ -513,7 +519,7 @@ Authoritative workflow and implementation references:
 | [Phase 1](../skills/daily-briefing/references/phase-1-collect.md) | Scan, list selection, folder tiers, exclusions and Teams |
 | [Phase 2](../skills/daily-briefing/references/phase-2-classify.md) | Task gates, duplicate checks and decision limits |
 | [Phase 3](../skills/daily-briefing/references/phase-3-persist-tasks.md) | Target list, 49-task ceiling and write verification |
-| [To Do browser adapter](../skills/daily-briefing/references/todo-browser.md), [local evidence helper](../skills/daily-briefing/scripts/todo_ui.py) | Browser/Playwright boundaries, saved-field checks, write holds and crash-safe non-replay |
+| [To Do UI adapter](../skills/daily-briefing/references/todo-browser.md), [local evidence helper](../skills/daily-briefing/scripts/todo_ui.py) | Desktop/browser boundaries, exact account selection, saved-field checks, write holds and crash-safe non-replay |
 | [Phase 4](../skills/daily-briefing/references/phase-4-publish-briefing.md), [template](../skills/daily-briefing/references/briefing-template.md) | Retention, report/MP3 links, rendering and delivery status |
 | [Teams delivery](../skills/daily-briefing/references/teams-delivery.md), [delivery record helper](../skills/daily-briefing/scripts/delivery_record.py) | Opt-in self-chat post, send intent, uncertain-send holds |
 | [Local runner](../skills/daily-briefing/references/run-local.md), [host contract](hosts/README.md) and linked host pages | Startup bindings, tools, schedule and host boundaries |

@@ -92,6 +92,64 @@ class ManifestTests(unittest.TestCase):
 
 
 class DocumentationTests(unittest.TestCase):
+    def test_todo_ui_prefers_desktop_and_keeps_safe_browser_fallback(self):
+        rules = PLUGIN / "skills/daily-briefing/references"
+        contract = " ".join((rules / "todo-browser.md").read_text(encoding="utf-8").split())
+        self.assertIn("Prefer the installed Microsoft To Do desktop app", contract)
+        for guard in (
+            "supported computer-use tools",
+            "No shell launch",
+            "use the browser route below before any task mutation",
+            "Never switch surface/provider after a permission denial, an authentication failure, or an uncertain task mutation",
+            "An account mismatch is not a reason to try another surface",
+        ):
+            self.assertIn(guard, contract)
+        baseline = next(json.loads(block) for block in re.findall(
+            r"```json\n(.*?)\n```",
+            (rules / "todo-browser.md").read_text(encoding="utf-8"), re.S))
+        self.assertEqual(baseline["ui_surface"], "desktop")
+        for name in ("phase-1-collect.md", "phase-3-persist-tasks.md"):
+            self.assertIn("ui_surface", (rules / name).read_text(encoding="utf-8"))
+        persist = " ".join((rules / "phase-3-persist-tasks.md").read_text(encoding="utf-8").split())
+        self.assertIn("never reuse persisted handles or switch surface in phase 3", persist)
+
+    def test_todo_account_selection_requires_unique_exact_match_and_recheck(self):
+        contract = " ".join((PLUGIN / "skills/daily-briefing/references/todo-browser.md")
+                            .read_text(encoding="utf-8").split())
+        for guard in (
+            "before reading any task lists",
+            "automatically select exactly one existing account entry",
+            "an existing account in Microsoft's sign-in account chooser",
+            "Never choose the first/default/recent account",
+            "an ambiguous duplicate",
+            "choose only the work/school entry",
+            "Reopen the To Do account menu after selection or any redirect",
+            "Never enter passwords, codes or tokens, or submit a credential form",
+            "an account change stops the run",
+            "An unattended run records the missing prerequisite",
+            "Phase 1, research, agenda and all `dry_run` work are read-only",
+        ):
+            self.assertIn(guard, contract)
+
+    def test_browser_attempts_workiq_sign_in_then_requests_user_help(self):
+        contract = " ".join((PLUGIN / "skills/daily-briefing/references/todo-browser.md")
+                            .read_text(encoding="utf-8").split())
+        for guard in (
+            "try to authenticate the browser as the exact WorkIQ work account",
+            "enter only the known WorkIQ UPN/email",
+            "Attempt this flow once, not a retry loop",
+            "or authentication fails, request user help",
+            "use the host's user-question tool",
+            "Never request passwords, codes or tokens in chat",
+            "User confirmation alone is not account proof",
+            "a user-action request in the outcome instead of waiting",
+            "do not sign in again to continue the pending write plan",
+        ):
+            self.assertIn(guard, contract)
+        agenda = (PLUGIN / "skills/daily-agenda/SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("never asks the user to sign in", agenda)
+        self.assertIn("request user help", agenda)
+
     def test_workiq_entry_points_allow_missing_tenant_metadata(self):
         rules = PLUGIN / "skills/daily-briefing/references"
         entry_points = [

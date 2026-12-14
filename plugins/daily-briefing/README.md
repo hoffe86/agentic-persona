@@ -63,8 +63,11 @@ Each run produces, from the same selected updates:
 
 1. **Markdown report** in DATA.
 2. **To Do tasks** only for clear user commitments and internal deadline
-   actions, written through the browser UI (browser plugin first, Playwright UI
-   fallback; no WorkIQ To Do or private APIs) and verified by read-back.
+   actions, written through the UI (installed To Do desktop app first, then
+   Browser plugin or Playwright; no WorkIQ To Do or private APIs) and verified
+   by read-back. The browser uses the exact WorkIQ account, tries normal sign-in
+   and requests user help if it cannot complete. Passwords, MFA and consent stay
+   user-driven.
 3. **German podcast** (optional) beside the report, when Speech is approved.
    The host model writes the SSML from the transcript; an offline guardrail
    checks it, allows one corrected retry and otherwise stops the audio step.
@@ -78,7 +81,7 @@ the report. Unclear items become decisions inside the report.
 |---|---|
 | 1 Collect | Signals, To Do baseline, calendar and coverage via source research. |
 | 2 Classify | Task candidates, skips, decisions and the briefing model. |
-| 3 Persist tasks | Browser UI writes with durable intents and verification. |
+| 3 Persist tasks | Desktop or browser UI writes with durable intents and verification. |
 | 4 Publish | Report, podcast, state, optional Teams delivery and outcome summary. |
 
 Phases exchange data through files in `DATA/runs/<run_id>/`.
@@ -129,7 +132,7 @@ pwsh -NoProfile -File plugins\daily-briefing\tests\test-ssml.ps1
 powershell -NoProfile -File plugins\daily-briefing\tests\test-ssml.ps1
 ```
 
-They do not prove live browser selectors, sign-in, host tool names, Teams
+They do not prove live desktop/browser controls, account selection, sign-in, host tool names, Teams
 delivery, scheduler behaviour, the quality of live model-written SSML or Azure
 Speech pronunciation. Live dry-run and persist checks need the
 user's authorization and private host setup.

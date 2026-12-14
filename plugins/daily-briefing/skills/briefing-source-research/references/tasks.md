@@ -1,11 +1,14 @@
 # Task baseline research
 
-Read-only. Microsoft To Do is read only through the browser UI contract in
-[todo-browser.md](../../daily-briefing/references/todo-browser.md): browser
-plugin first, supported Playwright UI tools as fallback. There is no WorkIQ To
-Do, Graph or private API path, and no sign-in by the agent.
+Read-only. Microsoft To Do follows the shared UI contract in
+[todo-browser.md](../../daily-briefing/references/todo-browser.md): installed
+desktop app through supported computer-use tools first, then the browser plugin
+or supported Playwright UI tools. There is no WorkIQ To Do, Graph or private API
+path. Exact account selection and a bounded browser sign-in attempt are allowed.
+Request user help if sign-in cannot complete; passwords, MFA and consent stay user-driven.
 
-1. Match the browser's exact To Do account to the signed-in WorkIQ account
+1. Select an existing exact matching account and verify the To Do account
+   against the signed-in WorkIQ account
    from supported metadata. No tenant proof is required; missing tenant
    metadata alone does not block the check.
 2. Discover the list names. Find exactly one target list; read its open and
@@ -15,7 +18,8 @@ Do, Graph or private API path, and no sign-in by the agent.
 4. Use only read-only gestures: navigate, expand completed sections, scroll and
    open details. Never create, edit, complete or delete a task here.
 
-Coverage: one record per list and status. Missing browser, sign-in or account
+Coverage: one record per list and status, with the selected `ui_surface`.
+Missing UI, sign-in or account
 proof is `denied`; an unreadable or ambiguous target list is `denied`; an
 unfinished virtualized section is `incomplete`.
 

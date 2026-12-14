@@ -12,7 +12,7 @@ filters and paging belong to the connected provider, not to this reference.
 | Connected WorkIQ MCP | Copilot hosts | Operation discovery plus a generic `call_function`; inspect the actual schema and returned fields first. |
 | Agent 365 MCP tools | Copilot hosts | Typed reads where connected. Use only read operations. |
 | Read-only WorkIQ ask | Any host | A connected ask tool, or a local WorkIQ command configured and verified by the user during setup. Never assume a profile-local path. |
-| Browser plugin / Playwright | Any host | Only for Microsoft To Do, per the browser contract. |
+| Computer-use / Browser plugin / Playwright | Local hosts | Only for Microsoft To Do, per the UI contract: installed desktop app first, then browser. |
 
 ## Connection trust
 
@@ -24,7 +24,11 @@ an unsupported `tenantId` field or retry tenant discovery as a prerequisite.
 Use supported account metadata for the exact To Do account match, not a
 display name or domain. An unavailable exact account blocks To Do, not other
 source collection. Authentication failures and access denials remain failures;
-never sign in, grant consent or change the connection during a run.
+never repair or change the WorkIQ connection or grant consent during a run.
+The [To Do UI contract](../../../daily-briefing/references/todo-browser.md)
+allows selecting an exact matching account and attempting browser sign-in with
+the known WorkIQ UPN/email. If it cannot complete, request user help under that
+contract; never enter passwords, codes or tokens, add accounts or bypass a denial.
 
 `microsoft_tenant_id` is an explicit source filter, not authentication proof.
 When source metadata exposes a different tenant, skip that source. Customer
@@ -67,7 +71,7 @@ systems and blocked domains remain out of scope without tenant metadata.
 ## Write tools
 
 This provider is used read-only by research. The `daily-briefing` skill may
-additionally use the browser To Do writes of its phase 3 and, only when
+additionally use the To Do UI writes of its phase 3 and, only when
 configured, one Teams self-chat post (see
 [teams-delivery.md](../../../daily-briefing/references/teams-delivery.md)).
 No other Microsoft 365 write is used by this plugin.
