@@ -6,7 +6,7 @@ Gaps do not block: a missing field, a capped or cut-off result, a paging problem
 
 ## 1. Start
 
-1. Read `config.json` and [the To Do browser contract](todo-browser.md). Read the state file of `config.mode` (see "Modes" in the shared rules) if it exists. If there is no state, this is the first run. Recover unresolved To Do write journals from earlier run folders as the browser contract defines; never replay their actions.
+1. Read `config.json` and [the To Do UI contract](todo-browser.md). Read the state file of `config.mode` (see "Modes" in the shared rules) if it exists. If there is no state, this is the first run. Recover unresolved To Do write journals from earlier run folders as the UI contract defines; never replay their actions.
 2. Resume after a compaction: continue an existing run only when all of these are true: you remember from this conversation that you started phase 1 of it; `current-run.json` and `lock.json` have the same `run_id`; the `run_id` is from today; `current-run.json` has `"phase1_done": false`. Then keep the block files that exist in `collect/` and make only the missing blocks. Else, continue with step 3.
 3. If `lock.json` exists and its `started` time is less than 3 hours ago, output `BLOCKED phase 1: another run is active since <time>` and stop.
 4. `run_id` = today as `YYYY-MM-DD`. If `runs/<run_id>` exists, use `<YYYY-MM-DD>-<HHmmss>`. Make `runs/<run_id>/collect/`.
@@ -33,23 +33,25 @@ Do not apply the answers here. Save `collect/decisions.json`.
 
 ## 4. Block: To Do
 
-1. Use the browser plugin, or available Playwright UI tools, exactly as
-   [todo-browser.md](todo-browser.md) defines. Verify the To Do UI account
+1. Prefer the installed To Do desktop app through supported computer-use tools,
+   otherwise the browser plugin or Playwright UI tools, exactly as
+   [todo-browser.md](todo-browser.md) defines. Automatically select an existing
+   exact matching account before the baseline, then verify the To Do UI account
    against the exact signed-in WorkIQ account, without requiring tenant proof.
    Do not use WorkIQ To Do tools.
 2. Discover all list names in the UI. Find exactly one ordinary target list.
    Read its open and completed tasks and open tasks in configured evidence lists.
 3. Read task details and full notes; retain the normalized fields, stable UI
-   locators, and per-list/status completeness evidence from the browser contract.
+   locators, selected `ui_surface`, and per-list/status completeness evidence from the UI contract.
    Record unknown/omitted details and incomplete virtualized sections as gaps,
-   never as empty results. Both modes use read-only browser gestures here.
+   never as empty results. Both modes use read-only UI gestures here.
 4. Check `Ref: DB2` keys and stable UI locators. Do not translate old connector
    IDs or fabricate IDs from row positions. Without a stable task locator,
    retain its duplicate evidence but do not seed an actionable task identity.
 5. First run only: seed each open target task with a stable ID as
    `todo:<task id>`, title and links. Keep `created: null` if not exposed.
-6. Save `collect/todo.json` using the browser baseline contract, and carry
-   recovered `todo_write_holds`. Missing browser/sign-in/account proof or an
+6. Save `collect/todo.json` using the UI baseline contract, and carry
+   recovered `todo_write_holds`. Missing UI/sign-in/account proof or an
    unreadable/ambiguous target makes the run `blocked`. Incomplete sections or
    evidence lists make it `partial` and block phase 3 writes, not other reads.
 
@@ -176,7 +178,7 @@ Merge the block files with Python into `runs/<run_id>/01-collect.json`:
   "scope_skips": { "excluded_senders": 0, "other_tenant": 0 },
   "pending_transcripts": [],
   "decisions_answered": [], "decisions_conflicting": [],
-  "todo": { "account_verified": false, "target_list": { "name": "", "id": null }, "lists_complete": false, "evidence_lists": [], "coverage": [], "tasks": [], "truncated": [] },
+  "todo": { "ui_surface": null, "account_verified": false, "target_list": { "name": "", "id": null }, "lists_complete": false, "evidence_lists": [], "coverage": [], "tasks": [], "truncated": [] },
   "todo_write_holds": [],
   "seed_items": [],
   "calendar": [], "ooo_days": [],

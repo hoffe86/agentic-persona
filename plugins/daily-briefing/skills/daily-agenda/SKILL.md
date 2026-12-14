@@ -2,7 +2,7 @@
 name: daily-agenda
 description: >-
   Builds a read-only daily or weekly agenda from the user's Microsoft 365
-  calendar, the To Do baseline read through the browser UI, and unread mail
+  calendar, the To Do baseline read through the desktop or browser UI, and unread mail
   that needs a response, using the shared briefing-source-research skill.
   USE FOR: today's or this week's agenda, schedule, morning overview, "what's
   coming up", plan my day or week. DO NOT USE FOR: filing or changing tasks,
@@ -51,14 +51,15 @@ Stop if a needed skill is missing or its source is unclear.
 | Category | Request | Shown as |
 |---|---|---|
 | `calendar` | Today, or Monday to Friday of the requested week. | Schedule table |
-| `tasks` | Read-only To Do baseline: open tasks of the target and evidence lists. Browser plugin first, supported Playwright UI tools as fallback; never WorkIQ To Do. | Overdue, tasks due, starred |
+| `tasks` | Read-only To Do baseline: open tasks of the target and evidence lists. Installed desktop app via computer-use first, then Browser plugin or Playwright UI tools; exact WorkIQ account selection and bounded browser sign-in, never WorkIQ To Do. | Overdue, tasks due, starred |
 | `mail` | Inbox and priority folders, unread, last 24 hours, preview-only (`limits.max_bodies` = 0). | Needs response |
 | `instant_messaging` | Optional: direct chat requests to the user in the last 24 hours. | Needs response |
 
 A category that is `missing`, `denied` or `incomplete` is rendered as a short
-note ("Tasks unavailable: browser not signed in"), never as "no items". The
-agenda never asks the user to sign in during the request and never repairs
-access.
+note ("Tasks unavailable: To Do needs user sign-in"), never as "no items". The
+agenda follows the shared To Do UI contract: try browser sign-in with the exact
+WorkIQ account and request user help if it cannot complete. This allows no task
+write, WorkIQ connection change or automatic consent.
 
 Mail needs response when it is unread and flagged, high importance, or its
 subject or preview contains action language or a deadline keyword. Do not

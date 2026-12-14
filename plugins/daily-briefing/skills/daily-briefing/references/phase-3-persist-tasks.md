@@ -1,8 +1,8 @@
 # Phase 3 — Persist tasks
 
 Goal: create eligible tasks and apply user-confirmed completions through the
-Microsoft To Do browser UI. Read [todo-browser.md](todo-browser.md) completely.
-Never use WorkIQ To Do access, direct APIs or hidden browser state.
+Microsoft To Do desktop or browser UI. Read [todo-browser.md](todo-browser.md) completely.
+Never use WorkIQ To Do access, direct APIs or hidden app/browser state.
 
 ## 1. Start
 
@@ -11,24 +11,26 @@ Never use WorkIQ To Do access, direct APIs or hidden browser state.
 2. Missing/blocked classification means write `03-persist.json` as `blocked`
    and output `SKIPPED phase 3: <reason>`. Preserve every unresolved journal.
 3. Compute the effective mode: only matching run/config `persist` allows
-   writes. Any `dry_run` or mismatch means no browser mutations, including
+   writes. Any `dry_run` or mismatch means no task mutations, including
    fixes and completions. Record each action as `dry_run` and stop. Do not
    resolve or discard earlier holds in a dry run. A mode mismatch makes the
    phase `blocked` with that reason; an ordinary matching dry run is `ok`.
 
 ## 2. Preflight and reconciliation
 
-1. Reacquire a browser tab with the supported adapter; never reuse persisted
-   handles. Reverify the exact signed-in WorkIQ/browser account match and
+1. Reacquire the desktop app or browser tab recorded in collection's
+   `ui_surface`; never reuse persisted handles or switch surface in phase 3.
+   Missing surface metadata requires a fresh read-only baseline before writes.
+   Reverify the exact signed-in WorkIQ/To Do account match and
    exactly one ordinary target list. Do not require tenant proof.
    They must match this run's collection identity; stop on an account change.
 2. Read a fresh complete baseline: target open and completed tasks and open
    tasks in every evidence list. Save `todo-preflight.json` in this run folder.
-   Include the actual `mode`, `config_mode` and normalized browser evidence.
-3. Run the local helper's `preflight` command as the browser contract defines.
+   Include the actual `mode`, `config_mode`, `ui_surface` and normalized UI evidence.
+3. Run the local helper's `preflight` command as the UI contract defines.
    Require `allowed: true`. Missing account/list proof, incomplete sections,
    unreadable task details/journals or more than 49 open target tasks blocks
-   all writes. The 49-task limit is a workflow ceiling, not a browser page size.
+   all writes. The 49-task limit is a workflow ceiling, not a UI page size.
 4. Reconcile all `reconcile_actions` and this run's existing journal before any
    new action. Confirm a unique exact reference/known stable URL and all saved
    fields with reopened UI details. Use the helper's `reconcile` command for

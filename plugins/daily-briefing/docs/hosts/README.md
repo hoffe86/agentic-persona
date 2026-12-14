@@ -77,34 +77,52 @@ metadata is available; configuration is not authentication proof.
 
 ## To Do browser setup
 
-Activate/connect the app's bundled Browser plugin in the actual runner host,
-or configure supported Playwright MCP tools, during user setup. The plugin is preferred; it has
+The installed Microsoft To Do desktop app is preferred when the runner has
+supported computer-use tools. Enable those tools during user setup and prepare
+the app with the same work account as WorkIQ. The agent discovers and opens
+the app through visible desktop controls, not shell commands or app internals.
+If the app, computer-use tools or required UI capabilities are unavailable
+before task writes, the runner uses the browser.
+
+For browser fallback, activate/connect the bundled Browser plugin in the actual
+runner host, or configure supported Playwright MCP tools, during user setup.
+The Browser plugin is preferred over Playwright; it has
 tab ownership and its own browser tool guide/Code Mode interface. Load that
 guide through the harness `skill` tool at run time; it is not a Daily Briefing
 skill. Playwright has separate tabs, refs and browser profiles; discover
 its schemas rather than assuming it shares the user's plugin session.
 
-The user must sign in to Microsoft To Do in that browser context with the
-same exact signed-in WorkIQ account from supported account metadata.
-Verify the UI account menu, not just a display name or email domain.
+On either surface, reuse the exact signed-in WorkIQ work account from supported
+metadata. The agent automatically selects an existing account entry only when
+its exact identifier matches uniquely, then verifies the To Do account menu.
+It never chooses a default/recent account or matches by display name or domain.
+When the browser needs sign-in, the agent first tries the normal Microsoft
+sign-in flow using that WorkIQ account, including its known UPN/email when
+needed and permitted by the browser provider. It requests user help if sign-in
+cannot complete. The user completes passwords, MFA, consent and adding an
+account when needed. After help, the agent checks the account menu again;
+confirmation alone is not proof of the signed-in account.
 Missing tenant metadata alone does not block this match. Personal/customer
 accounts, missing exact account metadata, an account mismatch,
 duplicate list names and missing task-detail controls block the affected work.
-M365/WorkIQ sign-in alone does not authenticate a browser. The agent never
-enters credentials, accepts MFA/consent, reads browser storage or calls Graph
-or private APIs. It does not repair authentication unattended.
+M365/WorkIQ sign-in alone does not authenticate To Do. The agent never
+enters passwords, codes or tokens, accepts MFA/consent, reads browser storage or
+calls Graph or private APIs. An unattended run includes the required user action
+in its outcome instead of waiting for help.
 
 During setup, the user decides browser, origin and write permissions. Never
 grant them automatically. WorkIQ stays enabled for mail, calendar, Teams,
 meetings and documents, not To Do. The
-[browser procedure](../../skills/daily-briefing/references/todo-browser.md)
+[UI procedure](../../skills/daily-briefing/references/todo-browser.md)
 defines the run-time read, write, verification and crash-recovery rules.
 
-The plugin does not enable a live browser server, sign in, change headless
-mode or approve origins. A scheduled/headless host may not have an interactive
-signed-in browser. Check the actual host's installed tools and authenticated
+The plugin does not install apps, enable a live browser server, submit password
+forms, change headless mode or approve origins. A scheduled/headless host may
+not have an accessible signed-in app or browser. Check the actual host's installed tools and authenticated
 context; missing capability records a blocked To Do outcome. No successful live
 UI run is implied by these instructions or the synthetic offline tests.
+The selected surface stays fixed for the run; an authentication failure,
+permission denial or uncertain task save never triggers a fallback.
 
 ## Podcast setup
 
@@ -216,7 +234,7 @@ self-chat tools, plugin canvas discovery, live model-written SSML, speech
 quality or OneDrive sync.
 
 At setup, check each host separately: tools and the user-selected WorkIQ connection, the separate
-To Do browser account/list/virtualized traversal, runner environment, local
+To Do desktop/browser account selection, list/virtualized traversal, runner environment, local
 files, scheduler/timezone, and a user-authorized dry run.
 Confirm no To Do writes, Teams send, Azure CLI token command or Speech request in dry-run mode. A real synthesis
 and listening check requires separate authorization for private content and

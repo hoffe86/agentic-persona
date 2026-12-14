@@ -1,10 +1,33 @@
-# Microsoft To Do browser contract
+# Microsoft To Do UI contract
 
-This is the shared To Do adapter for phases 1 and 3. Use the rendered Microsoft
-To Do web UI only. WorkIQ remains available for other briefing sources, not
-for To Do reads, writes or verification. Read this file before either phase.
+This is the shared To Do adapter for phases 1 and 3 and read-only task research.
+Prefer the installed Microsoft To Do desktop app; otherwise use the rendered
+web UI. WorkIQ remains available for other briefing sources, not for To Do
+reads, writes or verification. Read this file before accessing To Do.
 
-## Browser and account boundary
+## Surface selection
+
+1. Discover the host's supported computer-use tools and read their tool guide.
+   Use them to find and open the installed Microsoft To Do app through observed
+   desktop controls. Do not assume it is installed or signed in. If the tools
+   are absent, the app is absent, or required task details/completeness controls
+   are unavailable, use the browser route below before any task mutation.
+   Complete this read-only capability check before fixing the baseline surface.
+   Record the unavailable capability, not a successful desktop check.
+2. Observe and act on the desktop only through those computer-use tools.
+   Use fresh screenshots/accessibility observations and returned app/window
+   handles, never guessed coordinates or selectors. No shell launch, scripts,
+   OS automation, local app databases, caches, tokens or private APIs.
+   Do not install an app or change OS/app settings.
+3. Keep the chosen surface for the run, including phase 3 and resume; record
+   `ui_surface` as `desktop` or `browser` in the normalized baseline.
+   Reacquire its handles after compaction. Missing surface metadata on resume
+   blocks writes until a fresh read-only baseline establishes it.
+   Never switch surface/provider after a permission denial, an authentication
+   failure, or an uncertain task mutation. An account mismatch is not a reason
+   to try another surface. Record the block and continue other sources.
+
+## Browser route
 
 1. Prefer the installed Browser plugin. Load its own `browser-use` tool guide
    through the harness `skill` tool; this guide is part of the browser tool
@@ -26,29 +49,92 @@ for To Do reads, writes or verification. Read this file before either phase.
    Discover controls from fresh snapshots and accessible names; never hard-code
    unobserved selectors, task URLs or DOM IDs. Refresh after navigation/stale
    refs. A snapshot omission is not proof that no task exists.
-4. Obtain the authenticated WorkIQ connection's exact signed-in account
-   identifier from supported account metadata. Match that account to the
-   To Do UI's account menu. No tenant proof is required first; the user
-   maintains the correct WorkIQ tenant. Missing tenant metadata alone does
-   not block this account check. A display name,
-   email domain, personal Microsoft account or another browser tab's sign-in
-   is insufficient. If the exact WorkIQ account is unavailable or the UI
-   account does not match it, block To Do. Record `account_verified` only
-   after this exact account match; it does not assert tenant verification.
-5. Authentication, MFA, CAPTCHA, consent and origin approvals remain user-driven.
-   Never enter credentials, recover tokens, inspect cookies/storage/profiles,
-   make `fetch`/Graph/private API calls, use network interception or inspect
-   application internals. No shell browser automation or direct API fallback.
-   An unattended run records the missing prerequisite instead of waiting for
-   sign-in. Never grant permissions or alter browser/headless settings in a run.
-6. Only phases 1 and 3 may use this browser surface. Phase 1 and all `dry_run`
-   work are read-only: navigate, expand completed tasks, open details, scroll
-   and read. Never click Add, a star, a completion checkbox, a date choice, or
-   type into a task editor in those cases. Focus a safe list container before
-   scrolling with keyboard controls. Do not change global view settings.
-7. Release claimed user tabs, never close them. Close only disposable agent
+4. Release claimed user tabs, never close them. Close only disposable agent
    tabs; preserve a tab needed for user sign-in. Reacquire handles after
    compaction or another phase; persisted handles are not task identities.
+
+### Browser authentication and user help
+
+Before the baseline, try to authenticate the browser as the exact WorkIQ work
+account, rather than immediately reporting that To Do is not signed in.
+Follow the browser provider's authentication and sensitive-step rules:
+
+1. Read the exact WorkIQ UPN/email from supported account metadata. If it is
+   unavailable, request user help; never guess it or use a different account.
+2. Use the observed To Do Sign in control and Microsoft's normal sign-in page.
+   Select the exact existing work account when shown. Otherwise, when the
+   provider permits identifier entry, enter only the known WorkIQ UPN/email
+   in the observed account identifier field and select Next. This identifier
+   is not a password. Do not add an OS/browser account or enable profile sync.
+   Allow normal single sign-on redirects. Attempt this flow once, not a retry loop.
+3. If a password, MFA, CAPTCHA, consent or approval is required, the account
+   choice is ambiguous, or authentication fails, request user help. Preserve
+   the sign-in tab and use the provider's user handoff when available. In an
+   interactive run, use the host's user-question tool to ask the user to
+   complete sign-in in that tab with the same WorkIQ work account and confirm
+   when ready. Never request passwords, codes or tokens in chat.
+   An unattended run records the missing prerequisite and a user-action request
+   in the outcome instead of waiting; continue other sources.
+4. After the user confirms, reacquire the tab and verify the exact To Do account
+   against WorkIQ through the account menu before reading tasks. User confirmation
+   alone is not account proof. A mismatch or failed sign-in keeps To Do blocked;
+   report the remaining issue instead of repeating authentication or changing providers.
+
+This flow is allowed in phase 1, read-only research and dry runs; it changes no
+tasks. It does not change the WorkIQ connection. If authentication is lost
+after collection or during phase 3, stop task writes and request user help;
+do not sign in again to continue the pending write plan. Reconcile any uncertain
+effects and collect a fresh verified baseline before a later write attempt.
+
+## Exact account selection on either surface
+
+1. Obtain the authenticated WorkIQ connection's exact signed-in account
+   identifier from supported account metadata before reading any task lists.
+   Compare like-for-like identifiers: an observed UPN/email to the same
+   WorkIQ UPN/email, or an object ID to the same exposed object ID. Do not
+   infer an email from an object ID. Missing exact account metadata blocks
+   To Do; a display name, email domain, OS/Copilot sign-in or another app/tab's
+   account is insufficient. No tenant proof is required first; missing tenant
+   metadata alone does not block this check.
+2. Inspect the chosen surface's account menu or account chooser. If already
+   signed in to the exact WorkIQ work account, reuse it. Otherwise automatically
+   select exactly one existing account entry that exposes the same identifier.
+   This includes an existing account in Microsoft's sign-in account chooser;
+   allow its normal single sign-on redirect, then verify the app account below.
+   Browser sign-in follows the bounded authentication flow above; desktop
+   authentication beyond existing account selection stays user-driven.
+   Never choose the first/default/recent account, an entry by display name or
+   domain, a personal/customer account, or an ambiguous duplicate. If a chooser
+   distinguishes personal and work accounts with the same address, choose only
+   the work/school entry. If the distinction is unclear, stop.
+3. Reopen the To Do account menu after selection or any redirect. If the
+   exact WorkIQ account is unavailable or the UI account does not match it, block To Do.
+   Record `account_verified` only after this exact account match; a click on
+   an account entry or a successful redirect alone is not verification.
+   Selection is allowed only before the baseline, including in read-only
+   research or a dry run. After collection, an account change stops the run;
+   never switch it back to continue writes.
+4. Passwords, MFA, CAPTCHA, consent, app/origin approvals and adding an account
+   remain user-driven. Never enter passwords, codes or tokens, or submit a credential form;
+   only the known account identifier and Next are allowed as described above.
+   Never recover tokens, inspect cookies/storage/profiles, make `fetch`/Graph/private
+   API calls, use network interception or inspect application internals.
+   Do not sign out/remove another account.
+   Never grant permissions or alter browser/headless settings.
+   A denied approval is a stop, not a fallback trigger.
+   An unattended run records the missing prerequisite instead of waiting for
+   sign-in; an interactive run requests user help as described above without
+   claiming success or automatically replaying a task mutation.
+
+## Read-only boundary
+
+Only phases 1 and 3 and read-only task research may use this To Do surface.
+Phase 1, research, agenda and all `dry_run` work are read-only: account
+selection and browser authentication as above, navigation, expanding completed
+tasks, opening details, scrolling and reading. Never click Add, a star, a completion checkbox, a date
+choice, or type into a task editor in those cases. Focus a safe list container
+before scrolling with keyboard controls. Do not change global view settings.
+Preserve the user's app window and tabs; do not close the desktop app.
 
 ## Read and normalize
 
@@ -98,6 +184,7 @@ Use this normalized baseline in `collect/todo.json` and later in
 
 ```json
 {
+  "ui_surface": "desktop",
   "account": null,
   "account_verified": false,
   "target_list": { "name": "", "id": null },
@@ -115,6 +202,8 @@ Use this normalized baseline in `collect/todo.json` and later in
 `lists_complete` means list discovery was complete and the target name was
 unique. `account` is the exact verified account identifier, retained privately
 for cross-phase and held-write comparison. A changed account stops the run.
+`ui_surface` records the selected adapter, not identity or completeness proof;
+the same account, traversal, saved-field and journal rules apply to both surfaces.
 Keep the existing `todo` object in `01-collect.json` with these added
 fields. Unreadable details or duplicate/missing stable task identities make
 the corresponding coverage incomplete. Seed only open target tasks with a
@@ -170,7 +259,7 @@ it in the completed section and observe the completed state. Absence from the
 open list is not proof of completion.
 
 The local [verification helper](../scripts/todo_ui.py)
-checks normalized evidence without accessing a browser or network:
+checks normalized evidence without accessing an app, browser or network:
 set `$run` to this run's verified absolute folder under DATA, not a prior run.
 
 ```powershell
@@ -188,7 +277,7 @@ For `verify-completion`, supply the original decision ID, exact `task_list`
 and `task_id`/`task_ref`; `user_confirmed: true` requires a single still-open
 user-ticked `done` answer. Require `verified: true` and a reopened saved
 `completed` task. A successful helper check confirms only
-that supplied UI evidence meets the contract, not that a browser observation
+that supplied UI evidence meets the contract, not that a UI observation
 was genuine. Never fill gaps merely to make validation pass.
 
 ## Uncertain effects and subsequent runs

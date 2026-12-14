@@ -24,15 +24,16 @@ plugin does not reference this package.
 The agent's native `skills` field preloads the four packaged skills into
 context. Routing and hand-offs use that content without reading the skill
 files. `copilot skill list --json` reports their plain names. A missing listed
-skill stops that path; no other skill can substitute for it. The To Do browser
-is a tool provider outside this list: the Browser plugin with its own tool
-guide, or supported Playwright MCP tools as fallback.
+skill stops that path; no other skill can substitute for it. To Do UI tools
+are providers outside this list: supported computer-use tools for the installed
+desktop app first, then the Browser plugin or Playwright MCP tools. Load the
+selected provider's tool guide.
 The allowlist is an instruction boundary, not a host-enforced restriction.
 Native `skills` preloads content; it does not restrict skill access.
 
 The agent has no frontmatter `tools` filter. It needs skill loading and tool
 discovery, local file read/create/edit and PowerShell/Python execution.
-To Do uses Browser or Playwright UI tools. Source reads use connected WorkIQ
+To Do uses computer-use, Browser or Playwright UI tools. Source reads use connected WorkIQ
 or Agent 365 tools; optional delivery adds Teams chat and file metadata
 reads and chat send. Exact M365 and Teams tool names vary by host, so a complete
 portable filter cannot be set. Standalone skill use can also need the harness
@@ -140,6 +141,7 @@ Not verified by this package:
   installed plugin on each host.
 - Availability, schema and account binding of Teams self-chat tools.
 - Quality of live model-written SSML and Azure Speech pronunciation.
-- Host scheduling, Microsoft 365 and Azure sign-in, RBAC and browser selectors.
+- Host scheduling, Microsoft 365 and Azure sign-in, RBAC, desktop app access,
+  exact account chooser behaviour and browser selectors.
 
 Confirm these per host with a user-authorized dry run before relying on them.
