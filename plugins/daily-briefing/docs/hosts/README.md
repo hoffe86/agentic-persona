@@ -84,6 +84,11 @@ the app through visible desktop controls, not shell commands or app internals.
 If the app, computer-use tools or required UI capabilities are unavailable
 before task writes, the runner uses the browser.
 
+Desktop capability includes opening the correct task detail pane, reading full
+notes and absolute due dates, and traversing all required tasks. Row selection
+alone does not prove a task was opened. The UI adapter checks the pane title
+and saved date evidence before accepting task details.
+
 For browser fallback, activate/connect the bundled Browser plugin in the actual
 runner host, or configure supported Playwright MCP tools, during user setup.
 The Browser plugin is preferred over Playwright; it has
@@ -91,6 +96,16 @@ tab ownership and its own browser tool guide/Code Mode interface. Load that
 guide through the harness `skill` tool at run time; it is not a Daily Briefing
 skill. Playwright has separate tabs, refs and browser profiles; discover
 its schemas rather than assuming it shares the user's plugin session.
+
+A browser need not already be open when the host permits a supported launch.
+When disconnected, the runner makes one bounded launch attempt through the
+browser provider or supported computer-use tools, then checks the live
+connection before opening To Do. It does not launch from shell, guess a
+profile, repair registration or grant permissions. A successful launch does
+not replace the exact account check. Prepare required launch/origin approvals
+in the actual scheduler host during setup. If that host cannot launch/connect
+without user help, keep the approved work-profile browser running for scheduled
+runs; otherwise To Do remains blocked while other sources and the report continue.
 
 On either surface, reuse the exact signed-in WorkIQ work account from supported
 metadata. The agent automatically selects an existing account entry only when
@@ -236,6 +251,10 @@ quality or OneDrive sync.
 At setup, check each host separately: tools and the user-selected WorkIQ connection, the separate
 To Do desktop/browser account selection, list/virtualized traversal, runner environment, local
 files, scheduler/timezone, and a user-authorized dry run.
+Include a cold-start check with no browser connection: verify a permitted
+launch and account check, or an explicit blocked To Do outcome without writes.
+Confirm the fully read task count matches each list/status total, and that
+unknown absolute dates are reported rather than accepted as no due date.
 Confirm no To Do writes, Teams send, Azure CLI token command or Speech request in dry-run mode. A real synthesis
 and listening check requires separate authorization for private content and
 Azure usage. Do not claim runtime compatibility from a product name alone.

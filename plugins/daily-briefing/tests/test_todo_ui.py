@@ -38,6 +38,8 @@ def task():
         "ref": item["key"],
         "status": "incomplete",
         "details_read": True,
+        "detail_title": item["title"],
+        "due_verified": True,
         "saved": True,
         "reopened": True,
     }
@@ -288,6 +290,59 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(UI.normalize_title("Send_the report — due 2026-12-10"), "sendthe report")
         self.assertNotEqual(UI.normalize_title("Report 2026"), UI.normalize_title("Report 2027"))
 
+    def test_selected_row_cannot_verify_a_stale_detail_pane(self):
+        for observed_title in (None, "", "Previously opened task"):
+            with self.subTest(detail_title=observed_title):
+                item = {**task(), "detail_title": observed_title}
+                self.assertEqual(UI.preflight(baseline([item]))["reason"],
+                                 "task_details_unverified")
+        item = task()
+        del item["detail_title"]
+        self.assertFalse(UI.preflight(baseline([item]))["allowed"])
+
+    def test_due_date_needs_explicit_verification_even_when_null_or_absolute(self):
+        for due in (None, "2026-12-10"):
+            with self.subTest(due=due):
+                item = {**task(), "due": due}
+                self.assertTrue(UI.preflight(baseline([item]))["allowed"])
+                for verification in (False, None, "true", 1):
+                    item["due_verified"] = verification
+                    self.assertFalse(UI.preflight(baseline([item]))["allowed"])
+                del item["due_verified"]
+                self.assertFalse(UI.preflight(baseline([item]))["allowed"])
+        for due in ("tomorrow", "Thu, December 10", "2026-02-31"):
+            self.assertFalse(UI.preflight(baseline([{**task(), "due": due}]))["allowed"])
+
+    def test_completed_total_requires_every_task_detail_not_only_rows(self):
+        tasks = [
+            {**task(), "status": "completed", "id": f"ref:synthetic:{i}",
+             "ref": f"synthetic:{i}", "note": f"Ref: DB2 synthetic:{i}"}
+            for i in range(94)
+        ]
+        self.assertTrue(UI.preflight(baseline(tasks))["allowed"])
+        snapshot = baseline(tasks[:27])
+        snapshot["coverage"][1]["total"] = 94
+        self.assertEqual(UI.preflight(snapshot)["reason"], "baseline_incomplete")
+        snapshot = baseline(tasks)
+        for item in snapshot["tasks"][27:]:
+            item["details_read"] = False
+        self.assertEqual(UI.preflight(snapshot)["reason"], "task_details_unverified")
+
+    def test_saved_and_completed_verification_reject_stale_panes_and_unknown_dates(self):
+        action = {"decision_id": "D-synthetic", "user_confirmed": True,
+                  "task_list": "Synthetic target", "task_ref": candidate()["key"]}
+        for field, value in (("detail_title", "Previous task"), ("detail_title", None),
+                             ("due_verified", False), ("due_verified", None)):
+            with self.subTest(field=field, value=value):
+                observed = {**baseline(), "task": {**task(), field: value},
+                            "match_count": 1}
+                self.assertFalse(UI.verify(candidate(), observed)["verified"])
+                observed["task"]["status"] = "completed"
+                self.assertFalse(UI.verify_completion(action, observed)["verified"])
+                snapshot = baseline([observed["task"]])
+                self.assertEqual(UI.reconcile(candidate(), snapshot)["outcome"], "uncertain")
+                self.assertFalse(UI.reconcile(candidate(), snapshot)["retry_allowed"])
+
     def test_saved_full_fields_not_just_toast_or_ref(self):
         observed = {**baseline(), "task": task(), "match_count": 1}
         self.assertTrue(UI.verify(candidate(), observed)["verified"])
@@ -355,6 +410,37 @@ class EvidenceTests(unittest.TestCase):
 
 
 class ContractTests(unittest.TestCase):
+    def test_cold_start_is_bounded_and_does_not_bypass_setup_or_account_checks(self):
+        contract = " ".join((RULES / "todo-browser.md").read_text(encoding="utf-8").split())
+        startup = contract.split("### Closed-browser startup", 1)[1].split(
+            "### Browser authentication", 1)[0]
+        for guard in (
+            "at most one browser launch attempt", "host permissions allow it",
+            "supported computer-use tools", "Do not use shell commands",
+            "at most three times", "then verify the exact WorkIQ account",
+            "A launch result alone never establishes readiness",
+            "without waiting or retrying launch",
+            "permission denial or authentication failure",
+            "task writes remain blocked",
+        ):
+            self.assertIn(guard, startup)
+
+    def test_consumers_keep_detail_and_date_evidence_and_traversal_checkpoints(self):
+        for name in ("todo-browser.md", "phase-1-collect.md", "phase-3-persist-tasks.md"):
+            text = (RULES / name).read_text(encoding="utf-8")
+            for field in ("detail_title", "due_verified"):
+                self.assertIn(field, text)
+        contract = " ".join((RULES / "todo-browser.md").read_text(encoding="utf-8").split())
+        for guard in (
+            "at most three opening attempts", "fresh observation between them",
+            "an already-open pane for another task is not a successful open",
+            "at most ten tasks", "persist those records",
+            "not a remembered row offset", "unselected calendar month",
+            "Dismiss without saving", "do not count them as fully read",
+            "Read-only diagnostics that prohibit file writes",
+        ):
+            self.assertIn(guard, contract)
+
     def test_collection_preflight_and_publication_keep_deterministic_resolution_boundary(self):
         for name in ("phase-1-collect.md", "phase-3-persist-tasks.md"):
             text = (RULES / name).read_text(encoding="utf-8-sig")

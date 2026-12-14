@@ -1,4 +1,4 @@
-"""Fail-closed checks for browser-observed To Do evidence; no browser or network access."""
+"""Fail-closed checks for UI-observed To Do evidence; no app or network access."""
 
 import argparse
 from datetime import date
@@ -41,6 +41,22 @@ def stable_identity(task):
     return bool(
         re.fullmatch(r"https://[^\s/?#]+/[^\s]+", identity)
         or (reference and identity == "ref:" + reference)
+    )
+
+
+def details_verified(task):
+    title = task.get("title")
+    return (
+        task.get("details_read") is True
+        and isinstance(title, str)
+        and bool(title.strip())
+        and task.get("detail_title") == title
+        and isinstance(task.get("note"), str)
+        and "ref" in task
+        and task.get("importance") in ("normal", "high")
+        and task.get("due_verified") is True
+        and "due" in task
+        and valid_due(task["due"])
     )
 
 
@@ -163,13 +179,7 @@ def preflight(snapshot):
             (task.get("list"), task.get("status")) not in required
             or not stable_identity(task)
             or identity in identities
-            or task.get("details_read") is not True
-            or any(field not in task for field in ("title", "due", "importance", "note", "ref"))
-            or task["importance"] not in ("normal", "high")
-            or not valid_due(task["due"])
-            or not isinstance(task["note"], str)
-            or not isinstance(task["title"], str)
-            or not task["title"].strip()
+            or not details_verified(task)
         ):
             return blocked("task_details_unverified")
         identities.add(identity)
@@ -196,7 +206,7 @@ def verify(candidate, observed):
         not stable_identity(task)
         or type(observed.get("match_count")) is not int
         or observed["match_count"] != 1
-        or task.get("details_read") is not True
+        or not details_verified(task)
         or task.get("saved") is not True
         or task.get("reopened") is not True
         or task.get("status") not in ("incomplete", "completed")
@@ -246,7 +256,7 @@ def verify_completion(action, observed):
     ):
         differences.append("exact_identity")
     if (
-        task.get("details_read") is not True
+        not details_verified(task)
         or task.get("saved") is not True
         or task.get("reopened") is not True
         or task.get("status") != "completed"

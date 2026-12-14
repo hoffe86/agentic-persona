@@ -92,6 +92,13 @@ resolver checks collection and write preflight; missing or ambiguous lists block
 writes. Unconfirmed LLM suggestions stay in the briefing and never change
 configuration. See [To Do list settings](docs/configuration.md#to-do-lists-todo).
 
+The UI adapter verifies the opened task's pane title and absolute saved date,
+and checkpoints full task records while traversing virtualized lists. Missing
+details block writes even when all row titles are visible. A closed-browser
+fallback makes one supported launch attempt where the host permits it; it does
+not assume a connection, repair setup or approve permissions. See
+[To Do host setup](docs/hosts/README.md#to-do-browser-setup).
+
 ## Private data folder
 
 | File | Purpose |

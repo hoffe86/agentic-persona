@@ -38,7 +38,10 @@ session.
    To Do automatically selects an existing exact matching account under
    `todo-browser.md`, preferring the installed desktop app, then the browser.
    If the browser needs sign-in, attempt the bounded WorkIQ-account sign-in
-   flow and request user help when it cannot complete. Do not repair the WorkIQ
+   flow and request user help when it cannot complete. A disconnected browser
+   follows the UI contract's bounded supported launch/readiness check; an
+   unattended run reports unresolved startup or approval prerequisites without
+   waiting and keeps task writes blocked. Do not repair the WorkIQ
    connection, change settings, create or change a schedule or broaden permissions.
 5. Require local file reads/writes, PowerShell and Python. Missing To Do
    prerequisites block To Do; other source gaps follow the shared rules.

@@ -5,6 +5,17 @@ Prefer the installed Microsoft To Do desktop app; otherwise use the rendered
 web UI. WorkIQ remains available for other briefing sources, not for To Do
 reads, writes or verification. Read this file before accessing To Do.
 
+## Contents
+
+- [Surface selection](#surface-selection)
+- [Browser route](#browser-route)
+- [Exact account selection on either surface](#exact-account-selection-on-either-surface)
+- [Read-only boundary](#read-only-boundary)
+- [Read task details](#read-task-details)
+- [Read and normalize](#read-and-normalize)
+- [Write and verify through the UI](#write-and-verify-through-the-ui)
+- [Uncertain effects and subsequent runs](#uncertain-effects-and-subsequent-runs)
+
 ## Surface selection
 
 1. Discover the host's supported computer-use tools and read their tool guide.
@@ -14,6 +25,8 @@ reads, writes or verification. Read this file before accessing To Do.
    are unavailable, use the browser route below before any task mutation.
    Complete this read-only capability check before fixing the baseline surface.
    Record the unavailable capability, not a successful desktop check.
+   Test opening a task with [Read task details](#read-task-details); selecting
+   a row without updating its detail pane is not proof that details are absent.
 2. Observe and act on the desktop only through those computer-use tools.
    Use fresh screenshots/accessibility observations and returned app/window
    handles, never guessed coordinates or selectors. No shell launch, scripts,
@@ -34,7 +47,8 @@ reads, writes or verification. Read this file before accessing To Do.
    provider, not a Daily Briefing skill. If the guide is absent, use the
    Playwright fallback below. Read its
    `BROWSER-RUN.md` before using `run_javascript`. Discover the current schemas.
-   Use `list_browser`, then `list_tabs` with owned or candidate scope. Reuse an
+   Use `list_browser`; if disconnected, follow the startup check below before
+   listing tabs. Then use `list_tabs` with owned or candidate scope. Reuse an
    owned To Do tab or claim a matching user tab with `manage_user_tab`; open an
    agent tab only when no suitable tab exists. Use only returned handles.
 2. If the plugin is unavailable, the host may use its installed Playwright
@@ -52,6 +66,37 @@ reads, writes or verification. Read this file before accessing To Do.
 4. Release claimed user tabs, never close them. Close only disposable agent
    tabs; preserve a tab needed for user sign-in. Reacquire handles after
    compaction or another phase; persisted handles are not task identities.
+
+### Closed-browser startup
+
+A working installation is not a live connection. Check connectivity at the
+start of every run that needs browser fallback, including scheduled runs.
+An empty `list_browser` result means disconnected, not uninstalled, signed out
+or denied.
+
+During initial surface selection, make at most one browser launch attempt when
+the installed provider guide and host permissions allow it. Use a provider-documented launch
+operation, or discover an installed Edge/Chrome application with supported
+computer-use tools and open that observed application through those tools.
+Do not use shell commands, guessed executable paths, browser-profile files,
+launch flags, registration repairs or settings changes. Starting the browser
+does not verify a work profile or account.
+
+Recheck `list_browser` at most three times for startup readiness. Use only its
+returned instance IDs; apply the provider's browser/profile selection rules if
+multiple instances connect. Reuse or open a To Do tab only after a connection
+exists, then verify the exact WorkIQ account as below. A launch result alone
+never establishes readiness. If no permitted launch route exists, the browser
+stays disconnected, or a required profile choice is unresolved, record the
+specific prerequisite and stop To Do work. Interactive runs may request user
+help; unattended runs report the action needed without waiting or retrying
+launch. Never launch another browser/profile or switch providers after a
+permission denial or authentication failure.
+
+Browser installation, extension activation, origin approvals and any required
+computer-use approvals belong to user setup, not an unattended run. Keep other
+source collection and phase 4 running on a To Do startup failure; task writes
+remain blocked.
 
 ### Browser authentication and user help
 
@@ -129,12 +174,68 @@ effects and collect a fresh verified baseline before a later write attempt.
 ## Read-only boundary
 
 Only phases 1 and 3 and read-only task research may use this To Do surface.
-Phase 1, research, agenda and all `dry_run` work are read-only: account
-selection and browser authentication as above, navigation, expanding completed
+Phase 1, research, agenda and all `dry_run` work are read-only: supported startup,
+account selection and browser authentication as above, navigation, expanding completed
 tasks, opening details, scrolling and reading. Never click Add, a star, a completion checkbox, a date
 choice, or type into a task editor in those cases. Focus a safe list container
 before scrolling with keyboard controls. Do not change global view settings.
 Preserve the user's app window and tabs; do not close the desktop app.
+
+## Read task details
+
+On desktop, click the observed task title or task-opening control, not its
+completion box or star. Reobserve after the action and wait for the detail pane
+to identify that task. A selected row, a successful click, an unchanged tree or
+an already-open pane for another task is not a successful open. Compare the
+pane's observed title with the selected row's full title; retain it separately
+as `detail_title`. Recheck a known stable URL/reference when available. Duplicate
+titles require a distinguishing stable URL/reference, not the first title match.
+
+If a click only selects the row, refresh the observation and try the provider's
+documented task-opening gesture. If the tree cannot identify an actionable
+opening control, use a fresh screenshot and a provider-permitted targeted click
+on the task title. Respect foreground restrictions and user interruptions.
+Allow at most three opening attempts for that task, with a fresh observation
+between them; never repeat an unchanged click indefinitely. If the correct
+pane still cannot be read, record that capability gap. Browser fallback is
+allowed only during surface selection, before the baseline, and never after
+denial or authentication failure.
+
+In the browser, use the observed row's task-opening button and wait for the
+pane named `Details for task: <exact title>`. Compare its full title and stable
+locator before reading fields; a generic visible detail pane is insufficient.
+Use the observed Hide detail view control and verify the pane is hidden before
+opening the next task, so stale details cannot be mistaken for a new selection.
+
+On either surface, read the full note from the matched pane, not a row preview.
+Use scoped readable fields or an accessibility snapshot if a broad container
+read includes protected upload controls; never inspect the protected controls.
+Read importance from the explicit checked/unchecked state. The starred control
+may be labelled "Remove importance" rather than "Mark task as important";
+inspect the current control instead of assuming one label.
+
+### Absolute due dates
+
+Prefer a saved due-date control or task row whose accessible text exposes the
+full day, month and year. Verify no due date only from the matched pane's
+explicit empty due-date control. Set `due_verified: true` only after observing
+one of these states or the saved calendar selection below.
+
+If the saved label omits the year or says "tomorrow", open its date menu and
+calendar for inspection only. Observe each newly opened menu before choosing
+its calendar-opening control. Read the saved selected day with its month and
+year; use a screenshot when the selection is visual only. Never select a day,
+press Save/Enter, edit the date field or use a date shortcut. Dismiss without
+saving and verify the same task and saved due-date label remain visible.
+Do not infer the year from today's date, an unselected calendar month, task
+notes or the source message.
+
+If the app navigates away or the picker cannot expose the saved selection,
+refresh the UI and record the date as unknown with `due_verified: false`.
+Do not turn an unreadable date into `due: null`, mark `details_read: true`, or
+restart the entire traversal. Keep the successful task reads and report this
+field-specific gap. A calendar-opening failure is not permission to change
+providers, use private APIs or try speculative shortcuts.
 
 ## Read and normalize
 
@@ -184,6 +285,7 @@ workflow creates no `low` candidates. Read an absolute calendar date, not just
 "tomorrow"; use `config.timezone`. Missing or unreadable values remain unknown,
 not `normal`, no due date or no reference. `created` may be null when the UI
 does not expose it; order such tasks after known dates without inventing dates.
+Follow [Read task details](#read-task-details) for pane matching and date reads.
 
 Traverse every visible page/virtualized section through supported UI scrolling
 or load-more controls. Deduplicate observations using a stable task locator,
@@ -194,6 +296,31 @@ snapshots, a short page, an unchanged viewport and absence of a spinner alone
 are not completeness evidence. If the tools cannot traverse the list or prove
 the end, set `complete: false`. Never use search results alone as a full baseline.
 Retain completeness separately for each list/status, even for an empty list.
+
+Process a small batch (at most ten tasks) per tool run. Checkpoint each full
+normalized task record, including its observed stable locator and field gaps,
+before opening the next task. After each batch, persist those records in the
+calling phase's evidence file: `collect/todo.json` for phase 1,
+`todo-preflight.json` for phase 3 preflight, or its named verification file.
+Keep unfinished section coverage `complete: false`; do not overwrite collection
+evidence during phase 3. Counts or title-only summaries are not recoverable
+task evidence. Browser code cannot write local files: return the records and
+use the host's file tools. On resume or a tool error,
+continue the same traversal from retained stable identities, not a remembered
+row offset. Revalidate account/list identity and refresh records if the list
+changed. A new phase 3 preflight still requires fresh reads of every task;
+collection checkpoints are not a substitute for that baseline.
+Read-only diagnostics that prohibit file writes return coverage and gaps without
+creating run/state files; do not claim a reusable baseline from those summaries.
+
+Virtualized rows can be appended, removed or reordered as scrolling or opening
+details changes the viewport. Reacquire current rows after those changes and
+skip only stable identities already retained. Scroll the last observed task
+into view or use an observed load-more control; allow the application's loading
+transition to finish before recounting. Continue until the distinct fully read
+tasks match the rendered total or the explicit end condition above. Expanding
+"Completed 94" and reading 27 tasks is incomplete, even if all 94 row titles
+have appeared. Keep tasks with field gaps, but do not count them as fully read.
 
 Per task retain:
 
@@ -206,7 +333,11 @@ Per task retain:
   `importance`, `due` (`YYYY-MM-DD` or verified null), `created`, `ref`, `note`
   and up to three existing note links. Do not save unrelated page text.
 - `details_read`: true only when all required task fields, including the full
-  note, were visible. For write verification also record `reopened`: true only
+  note, were visible in the correct pane; `detail_title`: the separately
+  observed pane title, equal to `title`; `due_verified`: true only for a
+  verified absolute saved date or explicit no-date state. Missing evidence
+  blocks preflight and saved-task verification, including older snapshots.
+  For write verification also record `reopened`: true only
   after leaving and reopening the saved task, and `saved`: true only after
   observing persisted fields with no pending-save/error indicator.
 
