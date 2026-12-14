@@ -57,3 +57,6 @@ validation procedure without starting a run. The validator reports field
 names, not values. The optional `daily-briefing-config` canvas edits the same file with preview and
 explicit save. Never print or edit the private config unless the user asks
 for a specific change.
+When opening the canvas, pass `configPath` as the absolute path to the known
+`DATA\config.json`. If the binding is unknown, omit the input so the canvas can
+ask for it through the host's native dialog. Never search for or guess DATA.

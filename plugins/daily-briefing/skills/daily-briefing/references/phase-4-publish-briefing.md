@@ -14,6 +14,11 @@ If `current-run.json` is missing or is not from today, phase 1 did not run. Writ
 2. If phase 1 or 2 is `blocked`, render the failure version of the template: what failed, the error, and what the next run will do. If only phase 3 is `blocked`, render the normal briefing and put the phase 3 error at the top of "TL;DR".
 3. File name: `Briefings/<YYYY-MM-DD>.md`. In `dry_run`: `Briefings/<YYYY-MM-DD>.dry-run.md`. If the file exists, add `-<HHmm>` before `.md`. If that also exists, use `-<HHmmss>-<n>` with the first free positive number. Make it with the create tool. Never replace a previous run's briefing or podcast sidecars.
 4. Show each open decision with its checkbox lines and markers (see "Decisions" in the shared rules).
+5. In "Run health", show unresolved To Do evidence names and their `missing` or
+   `ambiguous` diagnostics from collection/preflight. The LLM may suggest a likely
+   name from the observed inventory, labelled **unconfirmed suggestion — user
+   review required**. Never suggest a target substitution, present the suggestion
+   as collected evidence, change configuration or treat it as permission to write.
 
 ## 2a. German podcast
 

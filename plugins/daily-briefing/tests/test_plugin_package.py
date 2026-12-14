@@ -320,6 +320,23 @@ class ValidatorCliTests(unittest.TestCase):
             self.assertEqual(self.run_validator(str(path)).returncode, 2)
         self.assertEqual(self.run_validator().returncode, 64)
 
+    def test_optional_alias_map_accepts_legacy_configs_and_rejects_malformed_entries(self):
+        example = json.loads((PLUGIN / "configuration/config.example.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            del example["todo"]["evidence_list_aliases"]
+            path.write_text(json.dumps(example), encoding="utf-8")
+            self.assertEqual(self.run_validator(str(path)).returncode, 0)
+            for value in (None, [], "bad", {" ": ["alias"]}, {"List": "alias"},
+                          {"List": [1]}, {"List": [" "]}, {"List": ["secret-alias-value", False]}):
+                with self.subTest(value=value):
+                    example["todo"]["evidence_list_aliases"] = value
+                    path.write_text(json.dumps(example), encoding="utf-8")
+                    result = self.run_validator(str(path))
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("/todo/evidence_list_aliases", result.stdout)
+                    self.assertNotIn("secret-alias-value", result.stdout + result.stderr)
+
 
 class DeliveryRecordTests(unittest.TestCase):
     WEB = "https://contoso-my.sharepoint.com/personal/synthetic/Documents/Briefings"

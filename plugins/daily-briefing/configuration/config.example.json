@@ -14,8 +14,11 @@
   "todo": {
     "target_list": "Daily Briefing",
     "evidence_lists": [
-      "Other approved task list"
-    ]
+      "Flagged email"
+    ],
+    "evidence_list_aliases": {
+      "Flagged email": ["Flagged Emails", "Gekennzeichnete E-Mail"]
+    }
   },
   "scope": {
     "excluded_senders": [

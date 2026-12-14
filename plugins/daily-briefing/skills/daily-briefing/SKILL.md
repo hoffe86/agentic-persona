@@ -53,3 +53,10 @@ output one status line. Phase 4 always runs and outputs the outcome summary.
 Offline helpers: [todo_ui.py](scripts/todo_ui.py) checks normalized To Do
 evidence; [delivery_record.py](scripts/delivery_record.py) checks Teams
 delivery records.
+
+Use `todo_ui.py resolve-lists` in collection and phase 3: targets require a
+strict case-sensitive exact name; read-only evidence uses trimmed, casefolded
+names and optional `todo.evidence_list_aliases`. Require one unambiguous match,
+retain observed names and diagnostics, and block writes on resolution gaps.
+An LLM may suggest an unresolved evidence name in the briefing only; never
+accept it automatically or change configuration.

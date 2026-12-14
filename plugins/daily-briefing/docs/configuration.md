@@ -48,7 +48,7 @@ Three equivalent ways exist to maintain the file; none runs a briefing:
 
 ## Reading the option tables
 
-There are **35 supported leaf settings** below. Parent objects `scan`, `todo`,
+There are **36 supported leaf settings** below. Parent objects `scan`, `todo`,
 `scope`, `mail`, `teams`, `decisions` and `retention` group the required fields;
 `org_radar`, `podcast` and `delivery` are optional, and `podcast.speech` is
 required only for real synthesis.
@@ -118,15 +118,43 @@ relationship between `overlap_hours`, `max_days` and `first_run_days`.
 
 | Setting | Type / allowed values | Required? | Purpose and actual default or missing behavior |
 |---|---|---|---|
-| `todo.target_list` | String: ordinary To Do list name matching exactly one list in the verified To Do account | Yes | Read open and completed tasks through the UI; seed open tasks only with stable observed identity. This is the only list for creation/correction and user-confirmed completion. No default, list-ID alternative, smart-view target or automatic list creation. Missing, ambiguous or unreadable target blocks the run/writes. |
-| `todo.evidence_lists` | Array of strings: existing list names | Yes; `[]` for none | Read incomplete tasks from these lists as additional evidence against duplicate tasks. No default. These lists are not write targets. Missing-list failures follow coverage-gap rules, not an empty-result assumption. |
+| `todo.target_list` | String: ordinary To Do list name matching exactly one list in the verified To Do account | Yes | Strict, case-sensitive full-name equality, with no trimming, aliases, fuzzy or LLM matching. Read open and completed tasks through the UI; seed open tasks only with stable observed identity. This is the only list for creation/correction and user-confirmed completion. No default, list-ID alternative, smart-view target or automatic list creation. Missing, ambiguous or unreadable target blocks the run/writes. |
+| `todo.evidence_lists` | Array of strings: existing list names | Yes; `[]` for none | Read incomplete tasks as duplicate evidence. Compare names after Python `strip()` and `casefold()`; retain actual observed names in tasks and coverage. These lists are never write targets. Missing or ambiguous matches are coverage gaps and block all writes. |
+| `todo.evidence_list_aliases` | Object mapping evidence-list names to arrays of nonblank string aliases | No; absent means `{}` | Keys and aliases use the same trimming and casefolding. Match the configured name and all its aliases together; require exactly one observed list, even when one match is exact. Never used to resolve the target. Empty arrays are allowed; blank keys or aliases are invalid. |
+
+```json
+{
+  "todo": {
+    "target_list": "Tasks",
+    "evidence_lists": ["Flagged email"],
+    "evidence_list_aliases": {
+      "Flagged email": ["Flagged Emails", "Gekennzeichnete E-Mail"]
+    }
+  }
+}
+```
+
+`Flagged Email` matches `Flagged email` without aliases. `Flagged Emails`
+requires an explicit alias; no stemming, translation or fuzzy matching occurs.
+Two matching lists are ambiguous, including duplicate exact names. Repeated
+aliases do not create ambiguity for a single observed list.
+
+The shared offline resolver reports `exact`, `case_insensitive`, `alias`,
+`ambiguous` or `missing`, the configured name, the observed name and all matches.
+Collection and phase 3 preflight use the same resolver and preserve the original
+observed names. Preflight recomputes resolution from fresh inventory and actual
+configuration; saved diagnostic labels are not write authorization.
+If deterministic evidence resolution fails, the briefing may show a likely
+name as an **unconfirmed suggestion**. It is not accepted as evidence, does not
+permit writes and never changes configuration. A user must explicitly review
+any configuration edit. Existing configurations need no alias field.
 
 To Do uses the [UI contract](../skills/daily-briefing/references/todo-browser.md):
 installed desktop app through supported computer-use tools first, then the
 Browser plugin or available Playwright tools. WorkIQ To Do tools are not used;
 WorkIQ remains available for other sources. App/browser sign-in, permissions
-and tool selection are host setup, not JSON options. No new config fields are
-needed. Automatically select an exact matching account and verify
+and tool selection are host setup, not JSON options.
+Automatically select an exact matching account and verify
 the UI's account against the signed-in
 WorkIQ account from supported metadata; a domain or display name alone is not
 proof. Missing exact account metadata blocks To Do. Missing tenant metadata

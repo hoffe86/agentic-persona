@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
 import manifest from "./extension.json" with { type: "json" };
-import { ConfigError, resolveConfigPath } from "./config-io.mjs";
+import { ConfigError, resolveOpenConfigPath } from "./config-io.mjs";
 import { createStore, loadSchema, startServer } from "./server.mjs";
 
 const pluginRoot = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
@@ -39,8 +39,8 @@ const actionHandlers = {
 
 async function open(ctx) {
     try {
-        const file = await resolveConfigPath(ctx.input?.configPath, pluginRoot);
         const existing = instances.get(ctx.instanceId);
+        const file = await resolveOpenConfigPath(ctx, pluginRoot, existing?.file);
         if (existing && existing.file === file) return { title: "Daily Briefing configuration", url: existing.server.url };
         if (existing) await close(ctx);
         schemaPromise ??= loadSchema();
