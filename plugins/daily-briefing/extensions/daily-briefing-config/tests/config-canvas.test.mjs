@@ -4,8 +4,9 @@ import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import {
-    applyEdits, describeFields, diffLines, readConfig, resolveConfigPath,
+    applyEdits, describeFields, diffLines, readConfig, resolveConfigPath, resolveOpenConfigPath,
     saveConfig, serialize, unknownPointers, validateConfig,
 } from "../config-io.mjs";
 import { createStore, loadSchema, startServer } from "../server.mjs";
@@ -32,7 +33,8 @@ test("manifest declares exactly the canvas and read-only actions the entry regis
     const [canvas] = manifest.canvases;
     assert.equal(canvas.id, "daily-briefing-config");
     assert.deepEqual(canvas.actions.map((a) => a.name), ["status", "validate"]);
-    assert.deepEqual(canvas.inputSchema.required, ["configPath"]);
+    assert.ok(!(canvas.inputSchema.required ?? []).includes("configPath"));
+    assert.equal(canvas.inputSchema.properties.configPath.minLength, 1);
     const entry = await fs.readFile(path.join(extensionDir, "extension.mjs"), "utf8");
     assert.match(entry, /\.\.\.declaration/);
     assert.match(entry, /canvases:\s*\{\s*definitions:/);
@@ -45,13 +47,82 @@ test("manifest declares exactly the canvas and read-only actions the entry regis
 test("example config validates and field model covers every supported setting", () => {
     assert.deepEqual(validateConfig(example, schema), { errors: [], warnings: [] });
     const fields = describeFields({}, schema);
-    assert.equal(fields.length, 35);
+    assert.equal(fields.length, 36);
     const blocked = fields.find((f) => f.pointer === "/scope/blocked_domains");
     assert.equal(blocked.set, false);
     assert.equal(blocked.hasDefault, true);
     assert.deepEqual(blocked.default, []);
     assert.equal(fields.find((f) => f.pointer === "/mode").required, true);
     assert.equal(fields.find((f) => f.pointer === "/podcast/speech/region").required, false);
+});
+
+test("optional evidence aliases are editable, preserved and validated as string arrays", async (t) => {
+    const { file } = await tempData(t, example);
+    const store = await createStore(file, schema);
+    const aliases = JSON.parse('{"Flagged email":["Flagged Emails","Gekennzeichnete E-Mail"],"__proto__":[]}');
+    const state = store.snapshot();
+    const edited = await store.mutate("edit", { version: state.version,
+        edits: [{ op: "set", keys: ["todo", "evidence_list_aliases"], value: aliases }] });
+    const field = edited.fields.find((f) => f.pointer === "/todo/evidence_list_aliases");
+    assert.equal(field.type, "object");
+    assert.equal(field.required, false);
+    assert.deepEqual(field.value, aliases);
+    assert.deepEqual(edited.errors, []);
+    assert.deepEqual(edited.warnings, []);
+    const preview = await store.mutate("preview", { version: edited.version });
+    await store.mutate("save", { version: preview.version, reviewedHash: preview.hash });
+    assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")).todo.evidence_list_aliases, aliases);
+    const legacy = structuredClone(example);
+    delete legacy.todo.evidence_list_aliases;
+    assert.deepEqual(validateConfig(legacy, schema), { errors: [], warnings: [] });
+    for (const invalid of [null, [], "bad", { " ": ["alias"] }, { List: "alias" }, { List: [1] }, { List: [" "] }]) {
+        const config = structuredClone(example);
+        config.todo.evidence_list_aliases = invalid;
+        assert.ok(validateConfig(config, schema).errors.some((e) => e.startsWith("/todo/evidence_list_aliases")));
+    }
+});
+
+test("object editor submits alias JSON and rejects malformed JSON without retaining a save preview", async () => {
+    class Element {
+        constructor(tag) { this.tag = tag; this.children = []; this.events = {}; }
+        append(child) { this.children.push(child); }
+        replaceChildren(...children) { this.children = children; }
+        setAttribute(name, value) { this[name] = value; }
+        removeAttribute(name) { delete this[name]; }
+        addEventListener(name, callback) { this.events[name] = callback; }
+    }
+    const nodes = new Map();
+    const get = (id) => {
+        if (!nodes.has(id)) nodes.set(id, new Element("div"));
+        return nodes.get(id);
+    };
+    const fields = describeFields(example, schema).filter((f) => f.pointer === "/todo/evidence_list_aliases");
+    const state = { fields, errors: [], warnings: [], unknown: [], exists: true, dirty: true, hash: "synthetic", version: 0 };
+    const edits = [];
+    runInNewContext(await fs.readFile(path.join(extensionDir, "app.js"), "utf8"), {
+        location: { hash: "#synthetic", pathname: "/" },
+        history: { replaceState() {} },
+        document: { getElementById: get, createElement: (tag) => new Element(tag), body: new Element("body") },
+        fetch: async (route, options) => {
+            if (route === "/api/edit") edits.push(JSON.parse(options.body));
+            const data = route === "/api/preview" ? { ...state, diff: [{ kind: "add", text: "synthetic" }] } : state;
+            return { ok: true, json: async () => data };
+        },
+    });
+    await new Promise(setImmediate);
+    const area = get("fields").children[0].children.find((node) => node.tag === "div").children.find((node) => node.tag === "textarea");
+    assert.deepEqual(JSON.parse(area.value), example.todo.evidence_list_aliases);
+    area.value = '{"Flagged email":["Flagged Emails"]}';
+    await area.events.change();
+    assert.deepEqual(edits[0].edits[0].value, { "Flagged email": ["Flagged Emails"] });
+    await get("preview").events.click();
+    assert.equal(get("save").disabled, false);
+    area.value = "{ invalid JSON";
+    area.events.change();
+    assert.equal(edits.length, 1);
+    assert.equal(get("save").disabled, true);
+    assert.equal(get("diff").hidden, true);
+    assert.match(get("messages").children[0].children.join(""), /valid JSON object/);
 });
 
 test("validation messages are value-free and unknown properties are warnings", () => {
@@ -93,6 +164,45 @@ test("path guard requires an absolute config.json outside the plugin", async (t)
     await assert.rejects(resolveConfigPath("\\\\server\\share\\config.json", pluginRoot), /UNC/);
     await assert.rejects(resolveConfigPath(path.join(dir, "missing", "config.json"), pluginRoot), /does not exist/);
     await assert.rejects(resolveConfigPath(path.join(pluginRoot, "configuration", "config.json"), pluginRoot), /DATA/);
+});
+
+test("opening without input asks for an explicit config path without writing it", async (t) => {
+    const { dir, file } = await tempData(t);
+    let prompts = 0;
+    const session = {
+        capabilities: { ui: { elicitation: true } },
+        ui: { input: async () => { prompts++; return file; } },
+    };
+    assert.equal(await resolveOpenConfigPath({ session }, pluginRoot), file);
+    assert.equal(prompts, 1);
+    assert.deepEqual(await fs.readdir(dir), []);
+});
+
+test("explicit paths and the same panel's bound file need no input dialog", async (t) => {
+    const { file } = await tempData(t, example);
+    assert.equal(await resolveOpenConfigPath({ input: { configPath: file } }, pluginRoot), await fs.realpath(file));
+    assert.equal(await resolveOpenConfigPath({ input: {} }, pluginRoot, file), await fs.realpath(file));
+    await assert.rejects(resolveOpenConfigPath({ input: { configPath: "" } }, pluginRoot, file), /absolute path/);
+    await assert.rejects(resolveOpenConfigPath({ input: { configPath: null } }, pluginRoot, file), /absolute path/);
+});
+
+test("cancelled or unsupported path prompts do not guess a configuration file", async () => {
+    const cancelled = {
+        capabilities: { ui: { elicitation: true } },
+        ui: { input: async () => null },
+    };
+    await assert.rejects(resolveOpenConfigPath({ session: cancelled }, pluginRoot), { code: "open_cancelled" });
+    await assert.rejects(resolveOpenConfigPath({}, pluginRoot), { code: "path_required" });
+});
+
+test("prompted paths keep the existing file safety boundaries", async () => {
+    for (const input of ["config.json", "\\\\server\\share\\config.json", path.join(pluginRoot, "configuration", "config.json")]) {
+        const session = {
+            capabilities: { ui: { elicitation: true } },
+            ui: { input: async () => input },
+        };
+        await assert.rejects(resolveOpenConfigPath({ session }, pluginRoot), { code: "path_invalid" });
+    }
 });
 
 test("save writes atomically with a backup and refuses stale files", async (t) => {

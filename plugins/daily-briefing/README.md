@@ -86,6 +86,12 @@ the report. Unclear items become decisions inside the report.
 
 Phases exchange data through files in `DATA/runs/<run_id>/`.
 
+To Do targets use strict case-sensitive names. Read-only evidence lists use
+trimmed, casefolded names and optional configured aliases. A shared offline
+resolver checks collection and write preflight; missing or ambiguous lists block
+writes. Unconfirmed LLM suggestions stay in the briefing and never change
+configuration. See [To Do list settings](docs/configuration.md#to-do-lists-todo).
+
 ## Private data folder
 
 | File | Purpose |

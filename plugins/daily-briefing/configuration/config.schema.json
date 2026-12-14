@@ -88,7 +88,22 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "Read-only lists used as duplicate evidence; [] for none."
+          "description": "Read-only lists used as duplicate evidence; names are trimmed and casefolded. [] for none."
+        },
+        "evidence_list_aliases": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          },
+          "description": "Optional JSON object mapping evidence list names to arrays of aliases. Evidence only; never used for the strict target. Multiple matches block writes."
         }
       },
       "additionalProperties": true,

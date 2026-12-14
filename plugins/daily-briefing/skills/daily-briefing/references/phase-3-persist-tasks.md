@@ -24,9 +24,15 @@ Never use WorkIQ To Do access, direct APIs or hidden app/browser state.
    Reverify the exact signed-in WorkIQ/To Do account match and
    exactly one ordinary target list. Do not require tenant proof.
    They must match this run's collection identity; stop on an account change.
-2. Read a fresh complete baseline: target open and completed tasks and open
-   tasks in every evidence list. Save `todo-preflight.json` in this run folder.
-   Include the actual `mode`, `config_mode`, `ui_surface` and normalized UI evidence.
+2. Rediscover the full list inventory and run `todo_ui.py resolve-lists` with
+   actual `config.todo` as the UI contract defines. Stop on changed config or resolved
+   list names since collection; collect a fresh baseline rather than rebind.
+   Missing/ambiguous evidence or an unconfirmed LLM suggestion never permits writes.
+   Read a fresh complete baseline: target open and completed tasks and open
+   tasks in every uniquely resolved evidence list. Save `todo-preflight.json`
+   in this run folder. Include the actual `mode`, `config_mode`, `ui_surface`,
+   `todo_config`, `observed_lists`, `list_resolution` and normalized UI evidence.
+   Preserve actual observed names in `evidence_lists`, coverage and tasks.
 3. Run the local helper's `preflight` command as the UI contract defines.
    Require `allowed: true`. Missing account/list proof, incomplete sections,
    unreadable task details/journals or more than 49 open target tasks blocks
@@ -112,6 +118,7 @@ For each remaining candidate in classification order:
   "run_id": "",
   "mode": "persist|dry_run",
   "target_list": { "name": "", "id": null },
+  "list_resolution": null,
   "results": [ { "key": "", "title": "", "decision_id": null, "outcome": "created|existing|created_after_uncertain|uncertain|needs_review|failed|blocked|deferred|dry_run", "write_attempted": false, "task_id": null, "due": null, "importance": "", "detail": "" } ],
   "completions": [ { "decision_id": "", "task_id": null, "task_ref": null, "outcome": "completed|already_done|not_found|uncertain|needs_review|blocked|dry_run", "write_attempted": false } ],
   "todo_write_holds": [],
@@ -126,6 +133,7 @@ original payload, operation and locator. `needs_review` never counts as filed.
 Keep unresolved holds in partial/blocked output, even after a preflight failure.
 `resolved_holds` contains the exact `hold_id` of each fully verified effect,
 not a title or a guessed connector ID.
+Retain the helper's `list_resolution` diagnostics even when preflight blocks.
 Set `partial` when any action remains uncertain, needs review, deferred, failed
 or blocked; `blocked` when shared prerequisites prevented the phase.
 

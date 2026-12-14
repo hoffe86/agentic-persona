@@ -68,6 +68,7 @@
         if (field.type === "boolean") return false;
         if (field.type === "array") return [];
         if (field.type === "integer") return 0;
+        if (field.type === "object") return {};
         return field.enum ? field.enum[0] : "";
     }
 
@@ -84,6 +85,22 @@
                 ...field.enum.map((option) => element("option", { value: option, selected: option === value }, option)));
             select.addEventListener("change", () => edit(field.keys, "set", select.value));
             return select;
+        }
+        if (field.type === "object") {
+            const area = element("textarea", { id, rows: 6, disabled, spellcheck: false });
+            area.value = JSON.stringify(value, null, 2);
+            area.addEventListener("change", () => {
+                clearPreview();
+                let parsed;
+                try { parsed = JSON.parse(area.value); }
+                catch {
+                    message("error", `${field.pointer}: enter a valid JSON object.`);
+                    renderStatus();
+                    return;
+                }
+                return edit(field.keys, "set", parsed);
+            });
+            return area;
         }
         if (field.type === "array") {
             const text = Array.isArray(value) ? value.join("\n") : "";

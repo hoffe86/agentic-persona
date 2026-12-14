@@ -1,7 +1,7 @@
 {
   "name": "daily-briefing",
-  "version": "0.2.0",
-  "description": "Daily Briefing for Microsoft 365: read-only source research, desktop-first To Do filing with WorkIQ-matched browser sign-in and user help, a read-only daily/weekly agenda and an optional German podcast.",
+  "version": "0.3.0",
+  "description": "Daily Briefing for Microsoft 365: read-only research and agenda, desktop-first To Do filing with strict write targets and configurable evidence-list aliases, a safe configuration canvas and an optional German podcast.",
   "author": {
     "name": "hoffe86",
     "url": "https://github.com/hoffe86"

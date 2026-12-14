@@ -63,8 +63,12 @@ def _walk(value, schema: dict, pointer: str, errors: list, warnings: list) -> No
                 errors.append(f"{pointer}/{name}: required")
         for name, item in value.items():
             child = f"{pointer}/{_escape(name)}"
+            if "propertyNames" in schema:
+                _walk(name, schema["propertyNames"], child, errors, warnings)
             if name in properties:
                 _walk(item, properties[name], child, errors, warnings)
+            elif isinstance(schema.get("additionalProperties"), dict):
+                _walk(item, schema["additionalProperties"], child, errors, warnings)
             elif properties:
                 warnings.append(f"{child}: unknown property (preserved, not supported)")
 

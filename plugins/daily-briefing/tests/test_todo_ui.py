@@ -51,6 +51,8 @@ def baseline(tasks=None):
         "account_verified": True,
         "account": "synthetic@example.test",
         "target_list": {"name": "Synthetic target", "id": None},
+        "todo_config": {"target_list": "Synthetic target", "evidence_lists": []},
+        "observed_lists": ["Synthetic target"],
         "lists_complete": True,
         "evidence_lists": [],
         "coverage": [
@@ -63,6 +65,163 @@ def baseline(tasks=None):
         ],
         "tasks": tasks,
     }
+
+
+class ListResolutionTests(unittest.TestCase):
+    def setUp(self):
+        self.todo = {
+            "target_list": "Tasks",
+            "evidence_lists": ["Flagged email"],
+            "evidence_list_aliases": {
+                "Flagged email": ["Flagged Emails", "Gekennzeichnete E-Mail"],
+            },
+        }
+
+    def test_evidence_matching_matrix_preserves_actual_names(self):
+        for observed, method in (
+            ("Flagged email", "exact"),
+            ("Flagged Email", "case_insensitive"),
+            ("Flagged Emails", "alias"),
+            ("Gekennzeichnete E-Mail", "alias"),
+            ("  FLAGGED EMAIL  ", "case_insensitive"),
+            ("  gekennzeichnete e-mail  ", "alias"),
+        ):
+            with self.subTest(observed=observed):
+                result = UI.resolve_lists(self.todo, ["Tasks", observed])
+                self.assertTrue(result["allowed"])
+                self.assertEqual(result["target_list"]["method"], "exact")
+                self.assertEqual(result["evidence_lists"][0],
+                                 {"configured": "Flagged email", "name": observed,
+                                  "method": method, "matches": [observed]})
+
+    def test_casefold_and_trim_apply_to_configured_names_and_alias_keys(self):
+        todo = {"target_list": "Tasks", "evidence_lists": [" STRASSE "],
+                "evidence_list_aliases": {" straße ": [" GELÖSCHT "]}}
+        self.assertEqual(UI.resolve_lists(todo, ["Tasks", "Straße"])["evidence_lists"][0]["method"],
+                         "case_insensitive")
+        self.assertEqual(UI.resolve_lists(todo, ["Tasks", "gelöscht"])["evidence_lists"][0]["method"],
+                         "alias")
+
+    def test_plural_is_missing_without_alias_and_old_config_is_supported(self):
+        del self.todo["evidence_list_aliases"]
+        result = UI.resolve_lists(self.todo, ["Tasks", "Flagged Emails"])
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["evidence_lists"][0]["method"], "missing")
+        self.assertIsNone(result["evidence_lists"][0]["name"])
+        self.assertTrue(UI.resolve_lists(self.todo, ["Tasks", "Flagged Email"])["allowed"])
+
+    def test_all_matching_observations_count_even_with_an_exact_match(self):
+        for observed in (
+            ["Flagged email", "Flagged Email"],
+            ["Flagged email", "Flagged Emails"],
+            ["Flagged Emails", "Gekennzeichnete E-Mail"],
+            ["Flagged email", "Flagged email"],
+        ):
+            with self.subTest(observed=observed):
+                result = UI.resolve_lists(self.todo, ["Tasks", *observed])
+                self.assertFalse(result["allowed"])
+                self.assertEqual(result["evidence_lists"][0]["method"], "ambiguous")
+                self.assertIsNone(result["evidence_lists"][0]["name"])
+                self.assertEqual(result["evidence_lists"][0]["matches"], observed)
+
+    def test_target_never_uses_casefold_trim_or_aliases(self):
+        self.todo["evidence_list_aliases"]["Tasks"] = ["tasks", "Other"]
+        for observed, method in (
+            (["tasks"], "missing"), ([" Tasks "], "missing"),
+            (["Other"], "missing"), (["Tasks", "Tasks"], "ambiguous"),
+        ):
+            with self.subTest(observed=observed):
+                result = UI.resolve_lists(self.todo, [*observed, "Flagged email"])
+                self.assertFalse(result["allowed"])
+                self.assertEqual(result["target_list"]["method"], method)
+        self.assertTrue(UI.resolve_lists(self.todo, ["Tasks", "tasks", "Flagged email"])["allowed"])
+
+    def test_invalid_inputs_fail_closed(self):
+        for todo, observed in (
+            (None, []), ({**self.todo, "target_list": " "}, []),
+            ({**self.todo, "evidence_lists": "Flagged email"}, []),
+            ({**self.todo, "evidence_list_aliases": None}, []),
+            ({**self.todo, "evidence_list_aliases": {"Flagged email": "wrong"}}, []),
+            ({**self.todo, "evidence_list_aliases": {" ": ["alias"]}}, []),
+            ({**self.todo, "evidence_list_aliases": {"Flagged email": [" "]}}, []),
+            (self.todo, [None]), (self.todo, [" "]), (self.todo, None),
+        ):
+            with self.subTest(todo=todo, observed=observed), self.assertRaises(ValueError):
+                UI.resolve_lists(todo, observed)
+
+    def evidence_baseline(self, observed="Flagged Emails"):
+        snapshot = baseline([])
+        snapshot["todo_config"].update(
+            evidence_lists=self.todo["evidence_lists"],
+            evidence_list_aliases=self.todo["evidence_list_aliases"],
+        )
+        snapshot["observed_lists"].append(observed)
+        snapshot["evidence_lists"] = [observed]
+        snapshot["coverage"].append({
+            "list": observed, "status": "incomplete", "complete": True,
+            "omissions": False, "observed_count": 1, "total": 1,
+        })
+        snapshot["tasks"] = [{**task(), "list": observed}]
+        return snapshot
+
+    def test_preflight_uses_observed_names_for_coverage_and_duplicate_evidence(self):
+        snapshot = self.evidence_baseline(" Flagged Emails ")
+        result = UI.preflight(snapshot)
+        self.assertTrue(result["allowed"])
+        self.assertEqual(result["capacity"], 49)
+        self.assertEqual(result["list_resolution"]["evidence_lists"][0]["method"], "alias")
+        snapshot["coverage"][-1]["list"] = "Flagged email"
+        self.assertEqual(UI.preflight(snapshot)["reason"], "baseline_incomplete")
+
+    def test_preflight_recomputes_and_blocks_missing_ambiguous_or_relabelled_lists(self):
+        for change, reason in (
+            (lambda s: s["todo_config"].pop("evidence_list_aliases"), "evidence_list_unresolved"),
+            (lambda s: s["observed_lists"].append("Flagged Email"), "evidence_list_unresolved"),
+            (lambda s: s["observed_lists"].append("Flagged Emails"), "evidence_list_unresolved"),
+            (lambda s: s.update(evidence_lists=["Flagged email"]), "evidence_list_unverified"),
+            (lambda s: s["observed_lists"].pop(0), "target_list_unverified"),
+            (lambda s: s["todo_config"].update(target_list="synthetic target"), "target_list_unverified"),
+            (lambda s: s.pop("todo_config"), "list_resolution_invalid"),
+            (lambda s: s.pop("observed_lists"), "list_resolution_invalid"),
+        ):
+            with self.subTest(reason=reason):
+                snapshot = self.evidence_baseline()
+                change(snapshot)
+                self.assertEqual(UI.preflight(snapshot)["reason"], reason)
+                self.assertFalse(UI.preflight(snapshot)["allowed"])
+
+    def test_resolved_evidence_does_not_bypass_other_write_guards(self):
+        for change in (
+            lambda s: s.update(account_verified=False),
+            lambda s: s.update(mode="dry_run"),
+            lambda s: s.update(lists_complete=False),
+            lambda s: s["coverage"][-1].update(complete=False),
+            lambda s: s["coverage"][-1].update(total=2),
+            lambda s: s["tasks"].append(copy.deepcopy(s["tasks"][0])),
+            lambda s: s["tasks"][0].update(details_read=False),
+            lambda s: s.update(unresolved_journal_error=True),
+        ):
+            snapshot = self.evidence_baseline()
+            change(snapshot)
+            self.assertFalse(UI.preflight(snapshot)["allowed"])
+        snapshot = self.evidence_baseline()
+        snapshot["observed_lists"].append("Flagged email")
+        self.assertFalse(UI.reconcile(candidate(), snapshot)["retry_allowed"])
+        self.assertEqual(UI.reconcile(candidate(), snapshot)["outcome"], "uncertain")
+
+    def test_cli_resolution_uses_config_and_observed_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "config.json"
+            inventory = Path(directory) / "inventory.json"
+            config.write_text(json.dumps({"todo": self.todo}), encoding="utf-8")
+            inventory.write_text(json.dumps({"observed_lists": ["Tasks", "Flagged Emails"]}), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-B", str(SCRIPT), "resolve-lists", str(config), str(inventory)],
+                capture_output=True, text=True, check=False,
+            )
+        self.assertEqual(result.returncode, 0)
+        self.assertTrue(json.loads(result.stdout)["allowed"])
+        self.assertEqual(json.loads(result.stdout)["evidence_lists"][0]["name"], "Flagged Emails")
 
 
 class EvidenceTests(unittest.TestCase):
@@ -196,6 +355,20 @@ class EvidenceTests(unittest.TestCase):
 
 
 class ContractTests(unittest.TestCase):
+    def test_collection_preflight_and_publication_keep_deterministic_resolution_boundary(self):
+        for name in ("phase-1-collect.md", "phase-3-persist-tasks.md"):
+            text = (RULES / name).read_text(encoding="utf-8-sig")
+            for field in ("todo_ui.py resolve-lists", "todo_config", "observed_lists", "list_resolution"):
+                self.assertIn(field, text)
+        contract = (RULES / "todo-browser.md").read_text(encoding="utf-8-sig")
+        for guard in ("case-sensitive", "casefold()", "todo.evidence_list_aliases",
+                      "never overrides", "block all phase 3 writes", "never a resolved source",
+                      "without normalization", "recomputes `list_resolution`"):
+            self.assertIn(guard, contract)
+        publish = (RULES / "phase-4-publish-briefing.md").read_text(encoding="utf-8-sig")
+        self.assertIn("unconfirmed suggestion", publish)
+        self.assertIn("Never suggest a target substitution", publish)
+
     def test_all_consumers_load_browser_contract_and_keep_other_workiq_sources(self):
         for name in ("run-local.md", "phase-1-collect.md", "phase-3-persist-tasks.md"):
             text = (RULES / name).read_text(encoding="utf-8-sig")

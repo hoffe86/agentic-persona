@@ -77,13 +77,20 @@ works on every host and is the reference behaviour.
 ### Config canvas
 
 `extensions/daily-briefing-config` contributes the `daily-briefing-config`
-canvas for hosts that render extension canvases. It is open with
-`{ "configPath": "<absolute DATA path>/config.json" }`.
+canvas for hosts that render extension canvases. Open it with
+`{ "configPath": "<absolute DATA path>/config.json" }`, or omit the input.
+An unbound canvas asks for the absolute path in the host's native input dialog;
+it never searches for DATA or chooses a default file. Cancelling opens no file.
+Reopening the same panel without input reuses its bound file. Hosts without
+native input dialogs require an explicit `configPath`.
 
 - **Fields:** every supported setting from the schema, shown as set, default
   or absent, so that leaving a value out (inheriting the default) differs from
   writing the default explicitly. Properties unknown to the schema are listed
   and preserved on save.
+  `todo.evidence_list_aliases` is an optional JSON-object field mapping evidence
+  names to string arrays. Invalid JSON stays unsaved; invalid map entries block
+  saving. The editor does not infer aliases from observed lists.
 - **Explicit save:** edits stay in an in-memory draft. Saving requires a fresh
   diff preview of exactly the text to be written and a draft without
   validation errors.

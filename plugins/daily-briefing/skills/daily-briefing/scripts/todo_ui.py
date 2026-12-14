@@ -44,9 +44,65 @@ def stable_identity(task):
     )
 
 
+def resolve_lists(todo, observed):
+    """Resolve names only; duplicate observations remain ambiguous, never deduplicated."""
+    def name(value):
+        return isinstance(value, str) and bool(value.strip())
+
+    if not isinstance(todo, dict) or not name(todo.get("target_list")):
+        raise ValueError("Invalid target list")
+    evidence = todo.get("evidence_lists")
+    aliases = todo.get("evidence_list_aliases", {})
+    if (
+        not isinstance(observed, list) or not all(name(n) for n in observed)
+        or not isinstance(evidence, list) or not all(name(n) for n in evidence)
+        or not isinstance(aliases, dict)
+        or any(not name(k) or not isinstance(v, list) or not all(name(n) for n in v)
+               for k, v in aliases.items())
+    ):
+        raise ValueError("Invalid list resolution input")
+
+    def match(configured, strict=False):
+        canonical = configured.strip().casefold()
+        alternatives = {
+            alias.strip().casefold()
+            for key, values in aliases.items() if key.strip().casefold() == canonical
+            for alias in values
+        } if not strict else set()
+        matches = [
+            item for item in observed
+            if item == configured or (
+                not strict and item.strip().casefold() in alternatives | {canonical}
+            )
+        ]
+        actual = matches[0] if len(matches) == 1 else None
+        if not matches:
+            method = "missing"
+        elif len(matches) != 1:
+            method = "ambiguous"
+        elif actual == configured:
+            method = "exact"
+        elif actual.strip().casefold() == canonical:
+            method = "case_insensitive"
+        else:
+            method = "alias"
+        return {"configured": configured, "name": actual, "method": method, "matches": matches}
+
+    target = match(todo["target_list"], strict=True)
+    resolved = [match(item) for item in evidence]
+    return {
+        "target_list": target,
+        "evidence_lists": resolved,
+        "allowed": all(row["name"] is not None for row in [target, *resolved]),
+    }
+
+
 def preflight(snapshot):
+    resolution = None
+
     def blocked(reason):
-        return {"allowed": False, "reason": reason, "capacity": 0}
+        return {"allowed": False, "reason": reason, "capacity": 0,
+                "list_resolution": resolution}
 
     if not isinstance(snapshot, dict):
         return blocked("baseline_invalid")
@@ -69,8 +125,19 @@ def preflight(snapshot):
         or any(not isinstance(name, str) or not name.strip() for name in snapshot["evidence_lists"])
     ):
         return blocked("baseline_invalid")
+    try:
+        resolution = resolve_lists(snapshot.get("todo_config"), snapshot.get("observed_lists"))
+    except ValueError:
+        return blocked("list_resolution_invalid")
+    if resolution["target_list"]["name"] != target:
+        return blocked("target_list_unverified")
+    if not resolution["allowed"]:
+        return blocked("evidence_list_unresolved")
+    evidence_names = [row["name"] for row in resolution["evidence_lists"]]
+    if snapshot["evidence_lists"] != evidence_names:
+        return blocked("evidence_list_unverified")
     required = {(target, "incomplete"), (target, "completed")}
-    required.update((name, "incomplete") for name in snapshot.get("evidence_lists", []))
+    required.update((name, "incomplete") for name in evidence_names)
     coverage = snapshot.get("coverage", [])
     for pair in required:
         matches = [c for c in coverage if (c.get("list"), c.get("status")) == pair]
@@ -111,7 +178,8 @@ def preflight(snapshot):
     open_count = sum(t["list"] == target and t["status"] == "incomplete" for t in tasks)
     if open_count > 49:
         return blocked("open_task_ceiling")
-    return {"allowed": True, "reason": None, "capacity": 49 - open_count}
+    return {"allowed": True, "reason": None, "capacity": 49 - open_count,
+            "list_resolution": resolution}
 
 
 def verify(candidate, observed):
@@ -214,7 +282,7 @@ def reconcile(candidate, snapshot):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("preflight", "verify", "verify-completion", "reconcile"))
+    parser.add_argument("operation", choices=("resolve-lists", "preflight", "verify", "verify-completion", "reconcile"))
     parser.add_argument("first", type=Path)
     parser.add_argument("second", type=Path, nargs="?")
     args = parser.parse_args()
@@ -225,11 +293,14 @@ def main():
             result = preflight(first)
         else:
             if args.second is None:
-                parser.error("verification and reconciliation require two input files")
+                parser.error("this operation requires two input files")
             with args.second.open(encoding="utf-8-sig") as file:
                 second = json.load(file)
-            operation = {"verify": verify, "verify-completion": verify_completion, "reconcile": reconcile}
-            result = operation[args.operation](first, second)
+            if args.operation == "resolve-lists":
+                result = resolve_lists(first["todo"], second["observed_lists"])
+            else:
+                operation = {"verify": verify, "verify-completion": verify_completion, "reconcile": reconcile}
+                result = operation[args.operation](first, second)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         print("To Do evidence is unreadable or invalid; block writes.", file=sys.stderr)
         return 2

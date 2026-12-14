@@ -39,8 +39,13 @@ Do not apply the answers here. Save `collect/decisions.json`.
    exact matching account before the baseline, then verify the To Do UI account
    against the exact signed-in WorkIQ account, without requiring tenant proof.
    Do not use WorkIQ To Do tools.
-2. Discover all list names in the UI. Find exactly one ordinary target list.
-   Read its open and completed tasks and open tasks in configured evidence lists.
+2. Discover all list names in the UI. Run `todo_ui.py resolve-lists` with the
+   actual config and observed inventory as [todo-browser.md](todo-browser.md)
+   defines. Keep `todo_config`, `observed_lists` and `list_resolution`.
+   Require one strict exact ordinary target list. Read its open and completed
+   tasks and open tasks in uniquely resolved evidence lists, retaining actual
+   observed names in tasks, `evidence_lists` and coverage. Unresolved lists
+   remain gaps; an LLM suggestion is briefing-only and never authorizes reads or writes.
 3. Read task details and full notes; retain the normalized fields, stable UI
    locators, selected `ui_surface`, and per-list/status completeness evidence from the UI contract.
    Record unknown/omitted details and incomplete virtualized sections as gaps,
@@ -178,7 +183,7 @@ Merge the block files with Python into `runs/<run_id>/01-collect.json`:
   "scope_skips": { "excluded_senders": 0, "other_tenant": 0 },
   "pending_transcripts": [],
   "decisions_answered": [], "decisions_conflicting": [],
-  "todo": { "ui_surface": null, "account_verified": false, "target_list": { "name": "", "id": null }, "lists_complete": false, "evidence_lists": [], "coverage": [], "tasks": [], "truncated": [] },
+  "todo": { "ui_surface": null, "account_verified": false, "target_list": { "name": "", "id": null }, "todo_config": { "target_list": "", "evidence_lists": [] }, "observed_lists": [], "list_resolution": null, "lists_complete": false, "evidence_lists": [], "coverage": [], "tasks": [], "truncated": [] },
   "todo_write_holds": [],
   "seed_items": [],
   "calendar": [], "ooo_days": [],

@@ -54,6 +54,23 @@ export async function resolveConfigPath(input, pluginRoot) {
     return file;
 }
 
+export async function resolveOpenConfigPath(ctx, pluginRoot, currentFile) {
+    let input = ctx.input?.configPath;
+    if (input === undefined) {
+        input = currentFile;
+        if (input === undefined) {
+            if (!ctx.session?.capabilities?.ui?.elicitation)
+                throw new ConfigError("path_required", "This host cannot ask for a path. Open the canvas with configPath set to the absolute DATA config.json path.");
+            input = await ctx.session.ui.input("Enter the absolute path to your Daily Briefing DATA config.json.", {
+                title: "Configuration file", minLength: 1,
+            });
+            if (input === null)
+                throw new ConfigError("open_cancelled", "Opening the configuration canvas was cancelled. No file was opened.");
+        }
+    }
+    return resolveConfigPath(input, pluginRoot);
+}
+
 export async function readConfig(file) {
     let raw;
     let info;
@@ -111,7 +128,9 @@ export function validateConfig(value, schema) {
             for (const name of node.required ?? []) if (!(name in item)) errors.push(`${pointer}/${name}: required`);
             for (const [name, child] of Object.entries(item)) {
                 const childPointer = `${pointer}/${escapePointer(name)}`;
+                if (node.propertyNames) walk(name, node.propertyNames, childPointer);
                 if (Object.hasOwn(properties, name)) walk(child, properties[name], childPointer);
+                else if (typeOk(node.additionalProperties, "object")) walk(child, node.additionalProperties, childPointer);
                 else if (Object.keys(properties).length) warnings.push(`${childPointer}: unknown property (preserved, not supported)`);
             }
         }
