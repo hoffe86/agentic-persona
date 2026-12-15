@@ -8,18 +8,15 @@ param(
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "publication-paths.ps1")
 Assert-BriefingRunId $RunId
-$data = Assert-BriefingLocalPath $DataPath
-if (-not (Test-Path -LiteralPath $data -PathType Container)) {
-    throw "Configured DATA must already exist."
-}
-$briefings = Join-Path $data "Briefings"
+$layout = Get-BriefingPublicationLayout $DataPath
+$briefings = $layout.Root
 $publication = Join-Path $briefings $RunId
 # Check both before creating either; never follow a redirected ancestor.
 $null = Assert-BriefingLocalPath $publication
 foreach ($directory in @($briefings, $publication)) {
     $null = Assert-BriefingLocalPath $directory
     if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
-        # No recursive parent creation: DATA is never created implicitly.
+        # DATA was checked separately; only the selected publication tree is created.
         New-Item -ItemType Directory -Path $directory -ErrorAction Stop | Out-Null
     }
     $null = Assert-BriefingLocalPath $directory

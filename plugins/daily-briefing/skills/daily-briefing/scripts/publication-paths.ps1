@@ -49,3 +49,28 @@ function Assert-BriefingRunId([string]$RunId) {
         throw "Invalid current run id."
     }
 }
+
+function Get-BriefingPublicationLayout([string]$DataPath) {
+    $data = Assert-BriefingLocalPath $DataPath
+    if (-not (Test-Path -LiteralPath $data -PathType Container)) {
+        throw "Configured DATA must already exist."
+    }
+    $configPath = Assert-BriefingLocalPath (Join-Path $data "config.json")
+    $config = if (Test-Path -LiteralPath $configPath) {
+        $text = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8
+        if ([string]::IsNullOrWhiteSpace($text) -or -not $text.TrimStart().StartsWith("{")) {
+            throw "Publication config must be a JSON object."
+        }
+        $text | ConvertFrom-Json
+    } else { $null }
+    $explicit = $null -ne $config -and $null -ne $config.PSObject.Properties["local_output_folder"]
+    if ($explicit) {
+        if ($config.local_output_folder -isnot [string] -or [string]::IsNullOrWhiteSpace($config.local_output_folder)) {
+            throw "local_output_folder must be an absolute local path."
+        }
+        $root = Assert-BriefingLocalPath $config.local_output_folder
+    } else {
+        $root = Assert-BriefingLocalPath (Join-Path $data "Briefings")
+    }
+    [pscustomobject]@{ Root = $root; Explicit = $explicit }
+}

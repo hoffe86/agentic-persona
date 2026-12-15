@@ -2,6 +2,7 @@
   "mode": "dry_run",
   "microsoft_tenant_id": "00000000-0000-0000-0000-000000000000",
   "timezone": "Europe/Berlin",
+  "local_output_folder": "C:\\Private\\OneDrive\\Daily Briefing",
   "onedrive_web_folder": "https://example.invalid/private-daily-briefing",
   "onedrive_folder": {
     "drive_id": "example-drive-id",

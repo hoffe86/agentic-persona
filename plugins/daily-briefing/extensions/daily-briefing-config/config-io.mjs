@@ -20,9 +20,18 @@ export function digest(text) {
     return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
+function normalizePathInput(input) {
+    if (typeof input !== "string") return input;
+    const value = input.trim();
+    const quote = value[0];
+    return value.length >= 2 && (quote === '"' || quote === "'") && value.at(-1) === quote
+        ? value.slice(1, -1).trim() : value;
+}
+
 // Host-native path semantics in production; both standard path dialects can
 // be checked offline without Windows APIs or access to user DATA.
 export function localDataConfigPath(directory, paths = path) {
+    directory = normalizePathInput(directory);
     if (typeof directory !== "string" || !paths.isAbsolute(directory) || /^(\\\\|\/\/)/.test(directory) ||
         (paths.sep === "\\" && paths.parse(directory).root.length === 1))
         throw new ConfigError("path_invalid", "Enter an absolute local DATA folder.");
@@ -37,6 +46,7 @@ function isInside(child, parent) {
 // Accept only an absolute, local, non-symlinked path whose file name is config.json
 // and which is not inside the plugin. The parent directory must already exist.
 export async function resolveConfigPath(input, pluginRoot) {
+    input = normalizePathInput(input);
     if (typeof input !== "string" || !input.trim())
         throw new ConfigError("path_invalid", "configPath must be an absolute path to config.json.");
     if (/^(\\\\|\/\/)/.test(input))
@@ -122,6 +132,8 @@ export function validateConfig(value, schema) {
     const warnings = [];
     function walk(item, node, pointer) {
         if (node.type && !typeOk(item, node.type)) { errors.push(`${pointer || "/"}: expected ${node.type}`); return; }
+        if (node.oneOf && node.oneOf.filter(branch => validateConfig(item, branch).errors.length === 0).length !== 1)
+            errors.push(`${pointer}: must match exactly one supported shape`);
         if (node.enum && !node.enum.includes(item)) errors.push(`${pointer}: not an allowed value`);
         if (typeof item === "string") {
             if (item.length < (node.minLength ?? 0)) errors.push(`${pointer}: must not be empty`);
@@ -152,6 +164,7 @@ export function validateConfig(value, schema) {
                 if (node.propertyNames) walk(name, node.propertyNames, childPointer);
                 if (Object.hasOwn(properties, name)) walk(child, properties[name], childPointer);
                 else if (typeOk(node.additionalProperties, "object")) walk(child, node.additionalProperties, childPointer);
+                else if (node.additionalProperties === false) errors.push(`${childPointer}: unsupported property`);
                 else if (Object.keys(properties).length) warnings.push(`${childPointer}: unknown property (preserved, not supported)`);
             }
         }
@@ -165,7 +178,7 @@ export function leaves(schema, prefix = [], parentRequired = true, out = []) {
     for (const [name, node] of Object.entries(schema.properties ?? {})) {
         const keys = [...prefix, name];
         const required = parentRequired && (schema.required ?? []).includes(name);
-        if (node.type === "object" && node.properties) leaves(node, keys, required, out);
+        if (node.type === "object" && node.properties && !node["x-catalog-atomic"]) leaves(node, keys, required, out);
         else out.push({ keys, node, required });
     }
     return out;
@@ -231,7 +244,8 @@ export function applyEdits(value, edits, schema) {
                     throw new ConfigError("edit_invalid", "A parent setting is not an object; fix it in JSON first.");
                 current = current[key];
             }
-            current[last] = structuredClone(edit.value);
+            current[last] = edit.keys.length === 1 && last === "local_output_folder"
+                ? normalizePathInput(edit.value) : structuredClone(edit.value);
         } else if (edit.op === "unset") {
             let current = next;
             for (const key of parents) {
@@ -240,6 +254,10 @@ export function applyEdits(value, edits, schema) {
             }
             if (current) delete current[last];
         } else throw new ConfigError("edit_invalid", "Unknown edit operation.");
+    }
+    if (next.local_output_folder !== value?.local_output_folder) {
+        delete next.onedrive_folder;
+        delete next.onedrive_web_folder;
     }
     return next;
 }

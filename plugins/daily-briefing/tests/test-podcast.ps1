@@ -319,6 +319,27 @@ try {
     foreach ($path in $filesBefore.Keys) {
         Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) -ceq $filesBefore[$path]) "A rejected rerun changed an existing output."
     }
+    $fixture = New-Fixture "separate-output" "persist" $approved
+    $outputRoot = Join-Path $temp "synced-output"
+    @{ mode = "persist"; podcast = $approved; local_output_folder = $outputRoot } |
+        ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $fixture.DataPath "config.json") -Encoding UTF8
+    Assert-RejectedPublication $fixture "An explicit output root must reject the old DATA publication path."
+    [IO.Directory]::CreateDirectory($outputRoot) | Out-Null
+    $outputRun = Join-Path $outputRoot "2026-12-08"
+    Move-Item -LiteralPath (Split-Path -Parent $fixture.BriefingPath) -Destination $outputRun
+    $fixture.BriefingPath = Join-Path $outputRun "2026-12-08.md"
+    $requestsBefore = $testState.Requests
+    $outcome = & $publishPodcast @fixture
+    Assert ($outcome.status -eq "ready" -and $testState.Requests -eq $requestsBefore + 1) "A separate output root must publish audio exactly once."
+    foreach ($artifact in @($outcome.transcript, $outcome.ssml, $outcome.audio)) {
+        Assert ([IO.Path]::IsPathRooted($artifact) -and (Split-Path -Parent $artifact) -eq $outputRun) "Custom output references must identify the actual output run folder."
+        Assert (Test-Path -LiteralPath $artifact -PathType Leaf) "Every reported artifact must exist."
+    }
+    Assert (Test-Path -LiteralPath (Join-Path $fixture.DataPath "runs/2026-12-08/04-podcast.json")) "The private outcome must stay in DATA."
+    Assert (-not (Test-Path -LiteralPath (Join-Path $outputRoot "runs"))) "Private runs must never be copied into output."
+    Assert (-not (Test-Path -LiteralPath (Join-Path $outputRoot "config.json"))) "Private config must never be copied into output."
+    Assert-RejectedPublication $fixture "Custom output must retain the no-retry safeguard."
+
     $fixture = New-Fixture "ssml-collision" "persist" $approved
     $collision = [IO.Path]::ChangeExtension($fixture.BriefingPath, "podcast.ssml")
     [IO.File]::WriteAllText($collision, "old SSML")

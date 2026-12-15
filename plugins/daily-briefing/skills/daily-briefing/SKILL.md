@@ -4,7 +4,7 @@ description: >-
   Runs the four-phase Microsoft 365 Daily Briefing: collect signals, classify
   them, file To Do tasks through the desktop or browser UI for clear commitments and
   internal deadline actions, and publish a Markdown report with optional
-  German podcast and Teams self-chat link post. USE FOR: run, dry-run or
+  German podcast and opt-in Teams links. USE FOR: run, dry-run or
   resume the Daily Briefing; explain a briefing outcome. DO NOT USE FOR: a
   read-only agenda (use daily-agenda), ad-hoc source research (use
   briefing-source-research), or writes outside the phases.

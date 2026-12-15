@@ -15,7 +15,7 @@ deadline action (never duplicates), and the German podcast of the report.
 All other items go into the briefing; unclear items become decisions for the
 user. A failed outcome never suppresses the others. Write the report whenever
 the local publication path is safe and writable; otherwise report the local
-failure explicitly without claiming success. The only supported Teams post is the opt-in self-chat delivery in
+failure explicitly without claiming success. The only supported Teams post is the opt-in verified-destination delivery (self-chat by default) in
 [teams-delivery.md](teams-delivery.md). Never configure a separate host relay.
 
 ## Locations
@@ -24,9 +24,11 @@ failure explicitly without claiming success. The only supported Teams post is th
 - RULES: this folder, `references` under that skill's base directory.
 - DATA: the absolute path to the private local folder containing `config.json`,
   outside any repository. DATA must already exist; do not create or move it.
-  Phase 4 uses the bundled publication helper to create only `Briefings/`
-  and `Briefings/<run_id>/` beneath it. Local existence proves neither sync
-  nor online access. Use an absolute path without redirected ancestors.
+- OUTPUT: `config.local_output_folder`, or `DATA/Briefings` when omitted.
+  Phase 4 uses the bundled publication helper to create OUTPUT and
+  `OUTPUT/<run_id>/`. Only reports and podcast sidecars go there. Keep config,
+  state, locks and private run records in DATA. Local existence proves neither
+  sync nor online access. Use absolute local paths without redirected ancestors.
 
 The skill binds these values before phase 1. Callers supply only DATA.
 Missing bindings block the run; there is no shared user-profile default. Keep the same bindings
@@ -41,8 +43,8 @@ for all four phases. Never use a different plugin copy implicitly.
 | `current-run.json` | Run id, run folder, mode and start time. | phase 1 |
 | `lock.json` | Run lock. | phase 1 makes it, phase 4 deletes it |
 | `runs/<run_id>/` | `collect/` block files, `01-collect.json`, `02-classify.json`, `03-persist.json`. | phases 1–3 |
-| `Briefings/<run_id>/<YYYY-MM-DD>.md` | The daily briefing. | phase 4 |
-| `Briefings/<run_id>/<stem>.podcast.md`, `.podcast.ssml`, `.podcast.mp3` | German transcript, speech payload and successful audio; same unique stem as the briefing. | phase 4 |
+| `OUTPUT/<run_id>/<YYYY-MM-DD>.md` | The daily briefing (outside DATA when configured). | phase 4 |
+| `OUTPUT/<run_id>/<stem>.podcast.md`, `.podcast.ssml`, `.podcast.mp3` | German transcript, speech payload and successful audio; same unique stem as the briefing. | phase 4 |
 | `runs/<run_id>/04-podcast.json` | Audio outcome and paths, without source content, tokens or secrets. | phase 4 |
 | `runs/<run_id>/05-teams-delivery.json` | Optional Teams delivery intent and its verified, uncertain or failed outcome; no message text beyond the sanitized summary. | phase 4 |
 | `runs/<run_id>/todo-write-journal.json` | Intents written before task UI mutations and their verified or uncertain outcomes; never replayed blindly. | phase 3 |
@@ -54,7 +56,7 @@ for all four phases. Never use a different plugin copy implicitly.
 | 1 Collect | `phase-1-collect.md` | config, state, answered decisions, Microsoft 365 | `01-collect.json` |
 | 2 Classify | `phase-2-classify.md` | `01-collect.json`, state, config | `02-classify.json` |
 | 3 Persist | `phase-3-persist-tasks.md` | `02-classify.json` | To Do tasks, `03-persist.json` |
-| 4 Publish | `phase-4-publish-briefing.md`, `briefing-template.md`, podcast skill, `teams-delivery.md` | all run files, state, config | briefing, podcast sidecars/outcome, optional Teams self-chat post, `state.json`, outcome summary |
+| 4 Publish | `phase-4-publish-briefing.md`, `briefing-template.md`, podcast skill, `teams-delivery.md` | all run files, state, config | briefing, podcast sidecars/outcome, optional verified Teams destination post, `state.json`, outcome summary |
 
 Each phase gets its input from files, not from the conversation.
 
@@ -64,8 +66,8 @@ Each phase gets its input from files, not from the conversation.
 
 | Mode | To Do writes | State file | Briefing file |
 |---|---|---|---|
-| `persist` | yes | `state.json` | `Briefings/<run_id>/<YYYY-MM-DD>.md` |
-| `dry_run` | no | `dry-run-state.json` | `Briefings/<run_id>/<YYYY-MM-DD>.dry-run.md` |
+| `persist` | yes | `state.json` | `OUTPUT/<run_id>/<YYYY-MM-DD>.md` |
+| `dry_run` | no | `dry-run-state.json` | `OUTPUT/<run_id>/<YYYY-MM-DD>.dry-run.md` |
 
 In these rules, "the state" means the state file of the mode. A dry run keeps its own state, so dry runs are also incremental, and they never change `state.json`. Answers to decisions in a dry-run briefing change only the dry-run state; they never write to To Do.
 
@@ -88,7 +90,7 @@ In these rules, "the state" means the state file of the mode. A dry run keeps it
    - To Do UI: computer-use for the installed desktop app, otherwise browser tools; exact account selection and reads in phases 1 and 3, task writes in phase 3 in effective mode `persist` only, exactly as `todo-browser.md` defines.
    - Teams delivery: phase 4 step 2b only, as `teams-delivery.md` defines.
    - Podcast: phase 4 only. Its Speech helper alone may request one Entra token from the runner's existing Azure CLI sign-in and POST once to the configured Speech endpoint, as phase 4 defines. No other shell network access is allowed.
-3. Never use: send, reply, forward, draft, move, delete or mark mail; post chat or channel messages; create, change, answer, cancel or forward calendar items; change mail rules; upload or share files; Teams posts other than the one self-chat delivery above; write SharePoint lists; delete tasks or change task lists; WorkIQ To Do tools; memory writes; settings, permission or automation tools; desktop/browser work outside the narrow To Do contract; `web_fetch`; `az` commands, including `az login`; network access from the shell except the phase 4 Speech helper allowed above. Never inspect app/browser tokens, cookies, storage or profiles, invoke private/Graph APIs or enter passwords, codes or tokens. The To Do contract permits exact account selection and a bounded browser sign-in attempt with the known WorkIQ UPN/email before the baseline. If it cannot complete, request user help; passwords, MFA and consent stay user-driven. Never repair or change the WorkIQ connection.
+3. Never use: send, reply, forward, draft, move, delete or mark mail; create, change, answer, cancel or forward calendar items; change mail rules; upload or share files; Teams posts other than the one verified-destination delivery above (self-chat by default, or an explicitly configured chat/channel after fresh same-account, tenant and exact-ID access checks); write SharePoint lists; delete tasks or change task lists; WorkIQ To Do tools; memory writes; settings, permission or automation tools; desktop/browser work outside the narrow To Do contract; `web_fetch`; `az` commands, including `az login`; network access from the shell except the phase 4 Speech helper allowed above. Never inspect app/browser tokens, cookies, storage or profiles, invoke private/Graph APIs or enter passwords, codes or tokens. The To Do contract permits exact account selection and a bounded browser sign-in attempt with the known WorkIQ UPN/email before the baseline. If it cannot complete, request user help; passwords, MFA and consent stay user-driven. Never repair or change the WorkIQ connection.
 4. If a necessary action is not allowed, write it in the briefing. Do not look for another way to do it.
 
 ## Sensitivity labels

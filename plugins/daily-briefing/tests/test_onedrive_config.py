@@ -16,8 +16,20 @@ class OneDriveConfigTests(unittest.TestCase):
 
     def test_paired_example_and_legacy_url_are_valid(self):
         self.assertEqual(VALIDATOR.validate(self.value), ([], []))
+        del self.value["local_output_folder"]
         del self.value["onedrive_folder"]
         self.assertEqual(VALIDATOR.validate(self.value), ([], []))
+
+    def test_local_output_requires_an_absolute_local_path_without_traversal(self):
+        for root in (r"C:\Private\OneDrive\Reports", "/Volumes/CloudStorage/OneDrive/Reports"):
+            self.value["local_output_folder"] = root
+            self.assertEqual(VALIDATOR.validate(self.value), ([], []))
+        for root in ("relative", "C:relative", r"\Reports", r"\\server.invalid\share",
+                     "//server.invalid/share", r"\\?\C:\Reports", "/Volumes/CloudStorage/../Reports", "", None, 42):
+            with self.subTest(root=root):
+                self.value["local_output_folder"] = root
+                errors, _ = VALIDATOR.validate(self.value)
+                self.assertTrue(any(error.startswith("/local_output_folder:") for error in errors))
 
     def test_folder_requires_both_ids_and_web_url(self):
         del self.value["onedrive_web_folder"]

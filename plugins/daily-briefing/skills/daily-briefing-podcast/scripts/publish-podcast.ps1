@@ -16,12 +16,13 @@ $briefing = Assert-BriefingLocalPath $BriefingPath
 $currentRunPath = Assert-BriefingLocalPath (Join-Path $data "current-run.json")
 $run = Get-Content -LiteralPath $currentRunPath -Raw -Encoding UTF8 | ConvertFrom-Json
 Assert-BriefingRunId $run.run_id
-$briefings = Join-Path (Join-Path $data "Briefings") $run.run_id
+$layout = Get-BriefingPublicationLayout $data
+$briefings = Join-Path $layout.Root $run.run_id
 $comparison = if ([IO.Path]::DirectorySeparatorChar -eq '\') { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
 if (-not [string]::Equals((Split-Path -Parent $briefing), $briefings, $comparison) -or
     -not (Test-Path -LiteralPath $briefing -PathType Leaf) -or
     [IO.Path]::GetExtension($briefing) -ne ".md") {
-    throw "Expected an existing Markdown briefing directly in DATA/Briefings/<run_id>."
+    throw "Expected an existing Markdown briefing directly in the configured publication root's current run folder."
 }
 $runPath = Assert-BriefingLocalPath (Join-Path (Join-Path $data "runs") $run.run_id)
 if (-not (Test-Path -LiteralPath $runPath -PathType Container)) { throw "Current run folder is missing." }
@@ -93,7 +94,7 @@ try {
                     -ProtectedText (Get-BriefingSsmlProtectedText -CollectPath (Join-Path $runPath "01-collect.json"))
                 $failure = if ($result.Valid) { $null } else { "Model SSML failed validation after $($attempts.Count) attempt(s)." }
             }
-            $outcome.transcript = "Briefings/$($run.run_id)/$stem.podcast.md"
+            $outcome.transcript = if ($layout.Explicit) { $transcript } else { "Briefings/$($run.run_id)/$stem.podcast.md" }
             if ($failure) {
                 $outcome.status = "failed"
                 $outcome.reason = $failure
@@ -101,7 +102,7 @@ try {
             }
             else {
                 Copy-Item -LiteralPath $attempts[-1].FullName -Destination $ssml
-                $outcome.ssml = "Briefings/$($run.run_id)/$stem.podcast.ssml"
+                $outcome.ssml = if ($layout.Explicit) { $ssml } else { "Briefings/$($run.run_id)/$stem.podcast.ssml" }
             }
             if (-not $failure -and ($run.mode -eq "dry_run" -or $config.mode -ne $run.mode)) {
                 $outcome.status = "dry_run"
@@ -116,7 +117,7 @@ try {
                     & (Join-Path $PSScriptRoot "synthesize.ps1") -SsmlPath $ssml -OutPath $mp3 -SpeechApproved `
                         -TenantId $speech.tenant_id -ResourceId $speech.resource_id -Region $speech.region
                     $outcome.status = "ready"
-                    $outcome.audio = "Briefings/$($run.run_id)/$stem.podcast.mp3"
+                    $outcome.audio = if ($layout.Explicit) { $mp3 } else { "Briefings/$($run.run_id)/$stem.podcast.mp3" }
                 }
                 catch {
                     # Only the helper's fixed prerequisite reasons are recorded; everything else is a failure.

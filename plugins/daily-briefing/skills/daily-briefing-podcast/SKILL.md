@@ -62,8 +62,9 @@ audio aligned. Do not synthesize a failed or stale automation briefing.
 
 ## Files and configuration
 
-The automation supplies the selected briefing's `DATA/Briefings/<run_id>/`
-directory and unique stem
+The automation supplies the selected briefing's publication run directory
+(`config.local_output_folder/<run_id>/`, or `DATA/Briefings/<run_id>/` when
+omitted) and unique stem
 (including `.dry-run` or a rerun suffix). Write sibling files:
 
 - `<stem>.podcast.md` - German spoken transcript.
@@ -118,7 +119,8 @@ For the automation, then call:
 ```
 
 The wrapper requires the Markdown file directly in the current run's
-`DATA/Briefings/<run_id>/` directory. It rejects redirected ancestors and
+publication directory resolved from `config.local_output_folder` (falling back
+to `DATA/Briefings/<run_id>/`). It rejects redirected ancestors and
 cross-run paths before any Speech call. The report phase prepares that folder
 with its bundled helper; DATA itself must already exist.
 The wrapper reads the current run and config and enforces approval and dry-run
@@ -127,9 +129,10 @@ guardrail with the current run's protected passages. A missing, extra or
 invalid attempt records `failed` with the guardrail's error codes in
 `ssml_errors`. Otherwise it publishes the attempt as `<stem>.podcast.ssml`,
 calls the existing synthesizer with `config.podcast.speech` only when allowed,
-and writes `runs/<run_id>/04-podcast.json`. Its output paths are DATA-relative
+and writes `DATA/runs/<run_id>/04-podcast.json`. Its output paths are absolute
+when a local output root is configured; legacy paths remain DATA-relative
 `Briefings/<run_id>/<stem>.podcast.*`. SSML attempts and other private records
-stay under `runs/<run_id>/`. Missing prerequisites become `blocked`. It
+stay under `DATA/runs/<run_id>/`. Missing prerequisites become `blocked`. It
 rejects automatic reruns for the same run and refuses to overwrite audio from
 another output. Missing host execution permission must be reported by phase 4
 without bypassing the host.

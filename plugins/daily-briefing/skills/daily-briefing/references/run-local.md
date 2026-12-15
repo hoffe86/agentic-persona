@@ -17,7 +17,8 @@ session.
    Derive RULES as `SKILL\references`.
    Require explicit absolute DATA, the private local folder with `config.json`,
    from the invocation. DATA must already exist. Phase 4 creates only the
-   missing publication directories `Briefings/<run_id>/` under that root;
+   configured `local_output_folder` and its `<run_id>/` subfolder, or
+   `DATA/Briefings/<run_id>/` when the setting is omitted;
    it does not configure OneDrive or prove sync. Use the actual absolute
    path without symlink/junction ancestors on Windows or macOS.
    If a binding is missing,
@@ -70,6 +71,7 @@ be touched. Compaction between completed phases is optional; it never
 replaces reading their persisted inputs.
 
 The final response is phase 4's outcome summary. Return it in the current
-session. The only permitted Teams post is the opt-in self-chat delivery in
+session. The only permitted Teams post is the opt-in self-chat delivery or an
+explicitly configured chat/channel delivery in
 `teams-delivery.md`. Never call upload, publish-to-GitHub or
 automation-management tools.

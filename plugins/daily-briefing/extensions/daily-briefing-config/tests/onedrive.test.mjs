@@ -1,13 +1,16 @@
 import { test } from "node:test";
-import assert from "node:assert/strict";
+import { domAssert as assert } from "./ui-harness.mjs";
 import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { canvasUi, approveSave, fieldControl } from "./ui-harness.mjs";
+import { canvasUi, approveSave, fieldControl, toolbarAction } from "./ui-harness.mjs";
 import { createStore, loadSchema, startServer } from "../server.mjs";
 import { createBinding } from "../binding.mjs";
-import { applyEdits, localDataConfigPath, serialize, validateConfig } from "../config-io.mjs";
+import { applyEdits, localDataConfigPath, resolveConfigPath, serialize, validateConfig } from "../config-io.mjs";
 import { httpsUrl } from "../onedrive.mjs";
+import "./mailbox.test.mjs";
+import "./resource-catalog.test.mjs";
+import "./tenants.test.mjs";
 
 const schema = await loadSchema();
 const pluginRoot = path.resolve(import.meta.dirname, "../../..");
@@ -282,6 +285,54 @@ test("Windows and macOS path dialects use platform path APIs without native Wind
     assert.throws(() => localDataConfigPath("relative/DATA", path.posix), { code: "path_invalid" });
     assert.throws(() => localDataConfigPath("//server/share", path.posix), { code: "path_invalid" });
 });
+
+test("local output roots validate without permitting relative, redirected syntax or network paths", () => {
+    for (const root of ["C:\\Private\\OneDrive\\Reports", "/Volumes/CloudStorage/OneDrive/Reports"]) {
+        assert.deepEqual(validateConfig({ ...example, local_output_folder: root }, schema), { errors: [], warnings: [] });
+    }
+    for (const root of ["relative", "C:relative", "\\Reports", "\\\\server.invalid\\share",
+        "//server.invalid/share", "\\\\?\\C:\\Reports", "/Volumes/CloudStorage/../Reports", "", null, 42]) {
+        const result = validateConfig({ ...example, local_output_folder: root }, schema);
+        assert.ok(result.errors.some(error => error.startsWith("/local_output_folder:")), String(root));
+    }
+});
+
+test("changing or unsetting output root removes the previous pairing atomically, not on unrelated edits", () => {
+    const same = applyEdits(example, [{ op: "set", keys: ["local_output_folder"], value: ` "${example.local_output_folder}" ` }], schema);
+    assert.deepEqual(same, example);
+    const changed = applyEdits(example, [{ op: "set", keys: ["local_output_folder"], value: " '/Volumes/CloudStorage/OneDrive/New Reports' " }], schema);
+    assert.equal(changed.local_output_folder, "/Volumes/CloudStorage/OneDrive/New Reports");
+    assert.equal(Object.hasOwn(changed, "onedrive_folder"), false);
+    assert.equal(Object.hasOwn(changed, "onedrive_web_folder"), false);
+    assert.deepEqual(changed.scan, example.scan);
+    assert.deepEqual(example.onedrive_folder, { drive_id: "example-drive-id", item_id: "example-folder-id" });
+    const unset = applyEdits(example, [{ op: "unset", keys: ["local_output_folder"] }], schema);
+    assert.equal(Object.hasOwn(unset, "local_output_folder"), false);
+    assert.equal(Object.hasOwn(unset, "onedrive_folder"), false);
+    assert.equal(Object.hasOwn(unset, "onedrive_web_folder"), false);
+    assert.deepEqual(applyEdits(example, [{ op: "set", keys: ["timezone"], value: "UTC" }], schema).onedrive_folder, example.onedrive_folder);
+});
+test("local DATA input trims whitespace and matching quotes using Windows and macOS path semantics", () => {
+    assert.equal(localDataConfigPath('  " D:\\Daily Briefing\\DATA "  ', path.win32), "D:\\Daily Briefing\\DATA\\config.json");
+    assert.equal(localDataConfigPath("  '/Volumes/CloudStorage/Daily Briefing's DATA'  ", path.posix),
+        "/Volumes/CloudStorage/Daily Briefing's DATA/config.json");
+    assert.throws(() => localDataConfigPath('  "\\\\server\\share"  ', path.win32), { code: "path_invalid" });
+    assert.throws(() => localDataConfigPath('  "//server/share"  ', path.posix), { code: "path_invalid" });
+    assert.throws(() => localDataConfigPath('  "C:relative"  ', path.win32), { code: "path_invalid" });
+    assert.throws(() => localDataConfigPath('  "\\DATA"  ', path.win32), { code: "path_invalid" });
+    assert.throws(() => localDataConfigPath('  " "  ', path.posix), { code: "path_invalid" });
+});
+
+test("local Validate accepts a quoted DATA path without rebinding or writing the config", async (t) => {
+    const f = await fixture(t);
+    const before = await fs.readFile(f.file, "utf8");
+    const result = await f.act("validate-local", { directory: ` \t"${f.directory}" \n` });
+    assert.equal(result.local.directory, await fs.realpath(f.directory));
+    assert.equal(f.binding.file, f.file);
+    assert.equal(f.store.snapshot().dirty, false);
+    assert.equal(await fs.readFile(f.file, "utf8"), before);
+});
+
 test("local Validate/Use keeps dirty drafts until explicit discard; Cancel preserves binding and files", async (t) => {
     const f = await fixture(t);
     const second = path.join(f.directory, "second");
@@ -310,6 +361,71 @@ function deferred() {
     let resolve;
     const promise = new Promise((r) => { resolve = r; });
     return { promise, resolve };
+}
+for (const boundary of ["mailbox", "OneDrive"]) {
+    test(`last-panel close/reopen retains the ${boundary} lease across both metadata boundaries until SDK settlement`, async t => {
+        const f = await fixture(t);
+        f.binding.close();
+        const file = await resolveConfigPath(f.file, pluginRoot);
+        const stores = new Map([[file, await createStore(file, schema)]]);
+        const configured = await f.api.listConfigured();
+        const started = deferred(), pending = deferred();
+        let oldCalls = 0;
+        f.api.listConfigured = async () => {
+            oldCalls++;
+            started.resolve();
+            await pending.promise;
+            if (boundary === "OneDrive") throw new Error("synthetic SDK rejection");
+            return configured;
+        };
+        t.after(() => pending.resolve());
+        const firstStore = stores.get(file);
+        const first = await startServer(firstStore, { session: f.session, pluginRoot });
+        t.after(() => first.close());
+        const firstBinding = first.binding;
+        const catalog = boundary === "mailbox" ?
+            await firstBinding.mailboxAction("open", { ...rev(firstBinding), field: "priority_folders" }) : undefined;
+        const lookup = boundary === "mailbox" ?
+            firstBinding.mailboxAction("connections", { ...rev(firstBinding), generation: catalog.generation }) :
+            firstBinding.action("connections", rev(firstBinding));
+        const cancelled = assert.rejects(lookup, { code: "metadata_cancelled" });
+        await started.promise;
+
+        // Match extension.mjs: close the last panel, then evict its shared stores.
+        await first.close();
+        stores.clear();
+        await cancelled;
+        const reopenedFile = await resolveConfigPath(path.join(f.directory, ".", "config.json"), pluginRoot);
+        const reopenedStore = await createStore(reopenedFile, schema);
+        stores.set(reopenedFile, reopenedStore);
+        assert.equal(reopenedFile, file);
+        assert.notEqual(reopenedStore, firstStore);
+        let newCalls = 0;
+        const reopenedSdk = sdk({ async listConfigured() { newCalls++; return configured; } });
+        const reopened = await startServer(stores.get(reopenedFile), { session: reopenedSdk.session, pluginRoot });
+        t.after(() => reopened.close());
+        const binding = reopened.binding;
+        const before = binding.snapshot();
+        await assert.rejects(binding.action("connections", rev(binding)), { code: "metadata_busy" });
+        await assert.rejects(binding.mailboxAction("open", { ...rev(binding), field: "priority_folders" }), { code: "metadata_busy" });
+        assert.equal(newCalls, 0, "reopening the same DATA cannot start another SDK operation");
+        assert.equal(oldCalls, 1, "close does not retry the old SDK operation");
+
+        const other = await fixture(t, { session: reopenedSdk.session });
+        assert.equal((await other.act("connections")).connections.length, 1);
+        assert.equal(newCalls, 1, "a different DATA remains independent");
+
+        pending.resolve();
+        await new Promise(setImmediate);
+        assert.deepEqual(binding.snapshot(), before, "late success or failure cannot change the reopened draft");
+        assert.equal(firstStore.snapshot().dirty, false);
+        assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), f.value);
+        assert.equal((await binding.action("connections", rev(binding))).connections.length, 1);
+        const nextCatalog = await binding.mailboxAction("open", { ...rev(binding), field: "priority_folders" });
+        const connections = await binding.mailboxAction("connections", { ...rev(binding), generation: nextCatalog.generation });
+        assert.equal(connections.connections.length, 1);
+        assert.equal(newCalls, 3, "actual SDK settlement releases ownership for both boundaries");
+    });
 }
 test("single operation per shared store, cancellation and close suppress late SDK results", async (t) => {
     const f = await fixture(t);
@@ -492,36 +608,46 @@ test("authenticated loopback startup and folder routes preserve transport and co
         const f = await fixture(t);
         const get = await ui(f);
         assert.equal(get("save").disabled, true);
-        await get("find-connections").events.click();
+        await get("choose-online-folder").click();
         await get("connections").children[0].events.click();
-        await get("online-folders").children[0].children.at(-1).events.click();
+        await get("online-folders").querySelector("input").click();
         assert.match(get("selected-folder").textContent, /https:\/\/example.invalid\/root/);
-        get("correspond").checked = true;
+        assert.equal(get.document.getElementById("correspond"), null);
+        assert.equal(get("folder-dialog").open, false);
+        assert.equal(get("folder-tree-dialog").open, true);
+        assert.equal(get("folder-tree-dialog").contains(get("confirm-pair")), true);
+        assert.equal(get("confirm-pair").textContent, "Save");
         await get("confirm-pair").events.click();
+        assert.equal(get("folder-tree-dialog").open, false);
+        assert.equal(get.document.activeElement, get("choose-online-folder"));
         assert.equal(get("confirm-save").disabled, true);
-        const general = get("tab-panel");
-        const urlField = general.children.find((node) => node.children?.[0]?.children?.[1]?.children?.[0]?.children?.[0] === "onedrive_web_folder");
-        assert.equal(urlField.children[1].readOnly, true);
-        assert.equal(urlField.children[0].children[0].disabled, true);
-        await get("preview").events.click();
+        const urlInput = fieldControl(get, "/onedrive_web_folder");
+        assert.equal(urlInput.readOnly, true);
+        assert.equal(get("fields").querySelector('[aria-label="Set /onedrive_web_folder"]'), null);
+        await toolbarAction(get, "preview");
         assert.equal(get("save").disabled, false);
         await approveSave(get);
         assert.equal(JSON.parse(await fs.readFile(f.file, "utf8")).onedrive_web_folder, "https://example.invalid/root");
         assert.equal(get("save").disabled, true);
     });
     test("Canvas UI requires local validation, preserves binding on Cancel, and shows lookup failures", async (t) => {
-        const f = await fixture(t);
+        const f = await fixture(t, { getStore: file => createStore(file, schema) });
         const get = await ui(f);
         get("data-directory").value = f.directory;
+        await get("data-directory").events.input();
         await get("validate-local").events.click();
         assert.equal(get("use-local").disabled, false);
+        await get("choose-online-folder").click();
         await get("cancel-folders").events.click();
-        assert.equal(get("use-local").disabled, true);
+        assert.equal(get("use-local").disabled, false);
         assert.equal(f.binding.file, f.file);
+        await get("use-local").click();
+        assert.equal(get("use-local").disabled, true);
         f.api.listConfigured = async () => ({ servers: [] });
-        await get("find-connections").events.click();
+        await get("choose-online-folder").click();
         assert.match(get("cloud-status").textContent, /Failed \/ not refreshed/);
-        assert.match(get("messages").children[0].children[0], /No connected/);
+        assert.match(get("messages").textContent, /No connected/);
+        assert.match(get("folder-error").textContent, /No connected/);
     });
 
 test("Canvas failed Save refreshes revisions, keeps draft, invalidates preview and permits edit, preview and save", async (t) => {
@@ -529,7 +655,7 @@ test("Canvas failed Save refreshes revisions, keeps draft, invalidates preview a
     await pair(f);
     const requests = [];
     const get = await ui(f, requests);
-    await get("preview").events.click();
+    await toolbarAction(get, "preview");
     assert.equal(get("save").disabled, false);
     // Fail after binding invalidation, without changing the saved file revision.
     // A real disk conflict instead requires explicit Reload (covered below).
@@ -554,7 +680,7 @@ test("Canvas failed Save refreshes revisions, keeps draft, invalidates preview a
     timezone.value = "UTC";
     await timezone.events.change();
     assert.equal(f.store.snapshot().fields.find((v) => v.pointer === "/timezone").value, "UTC");
-    await get("preview").events.click();
+    await toolbarAction(get, "preview");
     assert.equal(get("save").disabled, false);
     await get("cancel-save").click();
     await approveSave(get);
@@ -566,14 +692,40 @@ test("Canvas failed Save permits explicit Reload without silently discarding the
     const f = await fixture(t);
     await pair(f);
     const get = await ui(f);
-    await get("preview").events.click();
+    await toolbarAction(get, "preview");
     await fs.writeFile(f.file, serialize({ ...f.value, timezone: "UTC" }));
     await approveSave(get);
-    await get("reload").events.click();
+    await toolbarAction(get, "reload");
     assert.equal(f.store.snapshot().dirty, true);
-    await get("reload").events.click();
+    await toolbarAction(get, "reload");
     assert.equal(f.store.snapshot().dirty, false);
     assert.equal(f.store.snapshot().fields.find((v) => v.pointer === "/timezone").value, "UTC");
+});
+
+test("connection refresh reloads the list without browsing or choosing a connection", async t => {
+    const f = await fixture(t);
+    const requests = [];
+    const get = await ui(f, requests);
+    await get("choose-online-folder").click();
+    assert.equal(get("connections").children.length, 1);
+    assert.equal(requests.filter(request => request.route === "/api/folders/connections").length, 1);
+    assert.deepEqual(f.calls, []);
+    f.api.listConfigured = async () => ({ servers: [
+        { name: "workiq-one", enabled: true, live: { status: "connected" } },
+        { name: "workiq-two", enabled: true, live: { status: "connected" } },
+    ] });
+    await get("find-connections").click();
+    assert.equal(get("connections").children.length, 2);
+    assert.equal(requests.filter(request => request.route === "/api/folders/connections").length, 2);
+    assert.deepEqual(f.calls, []);
+    await get("connections").children[1].click();
+    assert.equal(get("folder-dialog").open, false);
+    assert.equal(get("folder-tree-dialog").open, true);
+    assert.equal(f.calls.at(-1).serverName, "workiq-two");
+    assert.equal(get("folder-tree-dialog").textContent.includes("workiq-two"), true);
+    assert.equal(get("confirm-pair").disabled, true);
+    assert.equal(f.store.snapshot().dirty, false);
+    assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
 });
 
 test("Canvas Cancel stays reachable during an SDK lease and suppresses late lookup results", async (t) => {
@@ -584,12 +736,17 @@ test("Canvas Cancel stays reachable during an SDK lease and suppresses late look
     const held = new Promise(resolve => { settle = resolve; });
     f.api.listConfigured = () => { started(); return held; };
     const get = await ui(f);
-    const finding = get("find-connections").click();
+    const finding = get("choose-online-folder").click();
     await ready;
+    await get.settle();
+    assert.equal(get("folder-dialog").open, true);
+    assert.match(get("folder-dialog").textContent, /Loading connections/);
+    assert.equal(get("find-connections").disabled, true);
     assert.equal(get("cancel-folders").disabled, false);
     await get("cancel-folders").click();
     await finding;
     assert.equal(get("connections").children.length, 0);
+    assert.equal(get("folder-dialog").open, false);
     assert.equal(f.store.snapshot().dirty, false);
     assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
     settle({ servers: [{ name: "workiq", enabled: true, live: { status: "connected" } }] });
@@ -598,16 +755,141 @@ test("Canvas Cancel stays reachable during an SDK lease and suppresses late look
     assert.equal(get("confirm-save").disabled, true);
 });
 
+test("the folder dialog opens while roots load and Cancel suppresses a late tree response", async t => {
+    const f = await fixture(t);
+    const get = await ui(f);
+    await get("choose-online-folder").click();
+    const callTool = f.api.callTool;
+    let settle;
+    let started;
+    const ready = new Promise(resolve => { started = resolve; });
+    const held = new Promise(resolve => { settle = resolve; });
+    f.api.callTool = args => {
+        if (args.toolName === "fetch" && args.arguments.entityUrls[0].includes("/root?")) {
+            started(); return held;
+        }
+        return callTool(args);
+    };
+    const loading = get("connections").children[0].click();
+    await ready;
+    await get.settle();
+    assert.equal(get("folder-tree-dialog").open, true);
+    assert.match(get("folder-tree-dialog").textContent, /Loading folders/);
+    assert.equal(get("refresh-folder").disabled, true);
+    assert.equal(get("cancel-folder-tree").disabled, false);
+    await get("cancel-folder-tree").click();
+    await loading;
+    settle(envelope(item()));
+    await get.settle();
+    assert.equal(get("folder-tree-dialog").open, false);
+    assert.equal(get("online-folders").querySelectorAll('[role="treeitem"]').length, 0);
+    assert.equal(f.store.snapshot().dirty, false);
+    assert.equal(get.document.activeElement, get("choose-online-folder"));
+});
+
+for (const [name, close] of [
+    ["Close", get => get("close-folder-tree").click()],
+    ["Escape", get => get("folder-tree-dialog").events.cancel()],
+]) {
+    test(`online picker ${name} cancels selection without changing the draft or saved file`, async (t) => {
+        const f = await fixture(t);
+        const requests = [];
+        const get = await ui(f, requests);
+        await get("choose-online-folder").click();
+        await get("connections").children[0].click();
+        await get("online-folders").querySelector("input").click();
+        assert.match(get("selected-folder").textContent, /https:\/\/example.invalid\/root/);
+        await close(get);
+        assert.equal(get("folder-tree-dialog").open, false);
+        assert.equal(get.document.activeElement, get("choose-online-folder"));
+        assert.equal(get("selected-folder").textContent, "");
+        assert.equal(f.store.snapshot().dirty, false);
+        assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
+        assert.equal(requests.filter(request => request.route === "/api/folders/cancel-online").length, 1);
+        await get("choose-online-folder").click();
+        assert.equal(get("connections").children.length, 1);
+        assert.equal(get("confirm-pair").disabled, true);
+    });
+}
+
+test("folder tree refresh reloads metadata without pairing, and Save alone accepts into the draft", async (t) => {
+    const f = await fixture(t);
+    const requests = [];
+    const get = await ui(f, requests);
+    await get("choose-online-folder").click();
+    assert.equal(get("save").disabled, true);
+    assert.equal(get("refresh-folder").disabled, true);
+    await get("connections").children[0].click();
+    assert.equal(get("refresh-folder").disabled, false);
+    assert.equal(get("folder-tree-dialog").contains(get("refresh-folder")), true);
+    assert.ok(get("online-folders").querySelector(".fui-TreeItemLayout__iconBefore .canvas-icon"));
+    await get("online-folders").querySelector("input").click();
+    assert.equal(get("confirm-pair").disabled, false);
+    await get("refresh-folder").click();
+    assert.equal(get("folder-tree-dialog").open, true);
+    assert.equal(get("confirm-pair").disabled, true);
+    assert.equal(get("selected-folder").textContent, "");
+    assert.equal(f.store.snapshot().dirty, false);
+    assert.equal(requests.filter(request => request.route === "/api/folders/roots").length, 2);
+    assert.equal(requests.some(request => request.route === "/api/folders/refresh"), false);
+    await get("online-folders").querySelector("input").click();
+    await get("confirm-pair").click();
+    assert.equal(get("folder-tree-dialog").open, false);
+    assert.equal(get.document.activeElement, get("choose-online-folder"));
+    assert.equal(get("save").disabled, false);
+    assert.equal(get("confirm-save").disabled, true);
+    assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
+});
+
+test("a failed tree refresh stays in the folder dialog without retrying or pairing", async t => {
+    const f = await fixture(t);
+    const requests = [];
+    const get = await ui(f, requests);
+    await get("choose-online-folder").click();
+    await get("connections").children[0].click();
+    await get("online-folders").querySelector("input").click();
+    f.api.listTools = async () => { throw new Error("private-error"); };
+    await get("refresh-folder").click();
+    assert.equal(get("folder-tree-dialog").open, true);
+    assert.equal(get("folder-dialog").open, false);
+    assert.ok(get("folder-tree-error").textContent.trim());
+    assert.doesNotMatch(get("folder-tree-error").textContent, /private-error/);
+    assert.equal(get("folder-error").textContent, "");
+    assert.equal(get("confirm-pair").disabled, true);
+    assert.equal(get("refresh-folder").disabled, false);
+    assert.equal(get("online-folders").querySelectorAll('[role="treeitem"]').length, 0);
+    assert.equal(requests.filter(request => request.route === "/api/folders/roots").length, 2);
+    assert.equal(f.store.snapshot().dirty, false);
+    assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
+});
+
+test("a stale picker cancellation stays open with an explicit error and never retries", async (t) => {
+    const f = await fixture(t);
+    const requests = [];
+    const get = await ui(f, requests);
+    await get("choose-online-folder").click();
+    await f.binding.mutate("edit", { ...rev(f.binding), edits: [{ keys: ["timezone"], op: "set", value: "UTC" }] });
+    await get("cancel-folders").click();
+    assert.equal(get("folder-dialog").open, true);
+    assert.match(get("folder-error").textContent, /changed/);
+    assert.equal(get("cancel-folders").disabled, false);
+    assert.equal(requests.filter(request => request.route === "/api/folders/cancel-online").length, 1);
+    assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
+    await get("cancel-folders").click();
+    assert.equal(get("folder-dialog").open, false);
+    assert.equal(f.binding.snapshot().fields.find(field => field.pointer === "/timezone").value, "UTC");
+});
+
 test("Canvas metadata selections revoke approval even without changing configuration hash", async (t) => {
     const f = await fixture(t);
     await pair(f);
     const get = await ui(f);
     await get("save").click();
     get("reviewed").checked = true;
-    get("reviewed").events.change();
+    await get("reviewed").events.change();
     assert.equal(get("confirm-save").disabled, false);
     const hash = f.binding.snapshot().hash;
-    await get("find-connections").click();
+    await get("choose-online-folder").click();
     assert.equal(f.binding.snapshot().hash, hash);
     assert.equal(get("confirm-save").disabled, true);
     assert.equal(get("reviewed").checked, false);
@@ -619,9 +901,10 @@ test("Canvas list text survives a rejected edit and cannot silently retry agains
     const requests = [];
     const get = await ui(f, requests);
     get("search").value = "/todo/evidence_lists";
-    get("search").events.input();
+    await get("search").events.input();
     await fieldControl(get, "/todo/evidence_lists").click();
     get("item-input").value = "Keep this text";
+    await get("item-input").events.input();
     await get("add-item").click();
     const mutate = f.store.mutate;
     f.store.mutate = async (action, ...args) => {
@@ -652,6 +935,7 @@ test("Canvas DATA Validate, Save before Use and Cancel preserve both files until
     timezone.value = "UTC";
     await timezone.events.change();
     get("data-directory").value = second;
+    await get("data-directory").events.input();
     await get("validate-local").click();
     await get("use-local").click();
     assert.equal(f.binding.file, f.file);
@@ -684,6 +968,7 @@ test("Canvas explicit Discard and use loads the chosen DATA without saving the o
     timezone.value = "UTC";
     await timezone.events.change();
     get("data-directory").value = second;
+    await get("data-directory").events.input();
     await get("validate-local").click();
     await get("discard-use-local").click();
     assert.equal(f.binding.file, secondFile);
@@ -701,9 +986,10 @@ test("Canvas stale list dialog cannot apply to a new DATA binding", async (t) =>
     target = await createStore(secondFile, schema);
     const get = await ui(f);
     get("search").value = "/todo/evidence_lists";
-    get("search").events.input();
+    await get("search").events.input();
     await fieldControl(get, "/todo/evidence_lists").click();
     get("item-input").value = "Old binding intent";
+    await get("item-input").events.input();
     await get("add-item").click();
     const local = await f.act("validate-local", { directory: second });
     await f.act("use-local", { handle: local.local.handle });
@@ -732,6 +1018,7 @@ test("closing Save while fresh preview is pending cannot reactivate approval on 
     await get("cancel-save").click();
     release();
     await opening;
+    await get.settle();
     assert.equal(get("save-dialog").open, false);
     assert.equal(get("reviewed").checked, false);
     assert.equal(get("confirm-save").disabled, true);

@@ -20,8 +20,12 @@ Before creating the report or transcript, invoke the bundled local helper:
 & (Join-Path $SKILL "scripts/prepare-publication.ps1") -DataPath $DATA -RunId $runId
 ```
 
-It creates missing `DATA/Briefings` and `DATA/Briefings/<run_id>` and reuses
-existing directories. It rejects invalid IDs, traversal, and symlinks/junctions
+The helper reads `config.local_output_folder`. When set, it creates that local
+output root and its `<run_id>` subfolder. When omitted, it creates
+`DATA/Briefings` and `DATA/Briefings/<run_id>` for compatibility. Capture the
+returned absolute run folder as `$publication` and use it for all report and
+podcast files; never reconstruct it from DATA. It reuses existing directories
+without moving old output. It rejects invalid IDs, traversal, and symlinks/junctions
 in the path or its ancestors. Supply the actual absolute DATA path, not a
 redirected alias, on Windows or macOS. On any failure stop publication and
 report it explicitly; do not claim a report or link exists. Preserve phase 3
@@ -35,7 +39,7 @@ or contact OneDrive.
 
 1. Render the briefing with `briefing-template.md`, the `briefing` model in `02-classify.json` and the results in `03-persist.json`. Show a task as created only when its outcome in `03-persist.json` is `created` or `created_after_uncertain`. Show `failed`, `blocked`, `deferred`, `uncertain` and `needs_review` items in "Run health". An unconfirmed browser save is never "filed".
 2. If phase 1 or 2 is `blocked`, render the failure version of the template: what failed, the error, and what the next run will do. If only phase 3 is `blocked`, render the normal briefing and put the phase 3 error at the top of "TL;DR".
-3. File name: `Briefings/<run_id>/<YYYY-MM-DD>.md`. In `dry_run`: `Briefings/<run_id>/<YYYY-MM-DD>.dry-run.md`. If the file or any matching podcast sidecar exists, add `-<HHmm>` before `.md`. If that stem also exists, use `-<HHmmss>-<n>` with the first free positive number. Check report and all sidecars before choosing the stem. Make it with the create tool. Never replace a previous run's briefing or podcast sidecars. Keep private records in `runs/<run_id>/`, not in the publication folder.
+3. File name: `<YYYY-MM-DD>.md` directly in `$publication`; use `<YYYY-MM-DD>.dry-run.md` in `dry_run`. The fallback DATA-relative path is `Briefings/<run_id>/<YYYY-MM-DD>.md`. If the file or any matching podcast sidecar exists, add `-<HHmm>` before `.md`. If that stem also exists, use `-<HHmmss>-<n>` with the first free positive number. Check report and all sidecars before choosing the stem. Make it with the create tool. Never replace a previous run's briefing or podcast sidecars. Keep private records in `DATA/runs/<run_id>/`, not in the publication folder.
 4. Show each open decision with its checkbox lines and markers (see "Decisions" in the shared rules).
 5. In "Run health", show unresolved To Do evidence names and their `missing` or
    `ambiguous` diagnostics from collection/preflight. The LLM may suggest a likely
@@ -131,11 +135,11 @@ Use the state file of the run mode (`state.json` or `dry-run-state.json`). Make 
 | `items` | Apply `state_changes` from `02-classify.json`. Then apply verified outcomes: `created` or `created_after_uncertain` → status `created` with opaque browser `todo_id`; `existing` → `existing`. Never promote `uncertain` or `needs_review` to created. Add stable `seed_items` from collection. Verified completions → `done`. Remove closed items older than `config.retention.state_items_days`, but never discard identity/payload needed by an unresolved write hold. |
 | `retry_candidates` | Only retry-safe candidates with `write_attempted: false` and outcome `failed`, `blocked` or `deferred`, with full candidate data. No uncertain/possibly committed effects here. Remove a candidate when created, found existing or moved to a write hold. In `dry_run`, keep this list empty. |
 | `todo_write_holds` | Merge prior holds, recovered collection holds and all unresolved write-journal intents, even if phase 3 did not finish. Preserve original operation/payload/account/list/locator. Remove only IDs explicitly verified in `resolved_holds`; a dry run removes none. Missing/malformed journals are a reported write block, never an empty set. These holds have no automatic expiry. |
-| `open_decisions` | New and carried decisions with `briefings` (the list of briefing files that show the decision), `created`, `expires` and, for `create` decisions, the `candidate`. Remove expired decisions. Remove answered decisions, except: a `create` or `done` answer with `pending_effect` stays open when its phase 3 outcome is not `created`, `created_after_uncertain`, `existing`, `completed` or `already_done`. |
+| `open_decisions` | New and carried decisions with `briefings` (the list of briefing files that show the decision; use absolute report paths for a configured output root and preserve older references when the root changes), `created`, `expires` and, for `create` decisions, the `candidate`. Remove expired decisions. Remove answered decisions, except: a `create` or `done` answer with `pending_effect` stays open when its phase 3 outcome is not `created`, `created_after_uncertain`, `existing`, `completed` or `already_done`. |
 | `decision_backlog` | `decisions_backlog` from `02-classify.json`. |
 | `last_attempt` | `{"run_id", "finished", "status", "phase_reached"}` |
 | `last_success` | The same as `last_attempt` when phase 2 is `ok` or `partial` and phase 3 is not `blocked`. |
-| `teams_delivery_holds` | Carry every `uncertain` Teams delivery record (run ID, intent hash, chat ID, sent-after time) until a later reconciliation proves it `sent` or proves it absent. A dry run changes none. |
+| `teams_delivery_holds` | Carry every `uncertain` Teams delivery record (run ID, intent hash, exact original chat or team/channel IDs, destination tenant, sent-after time). Reconcile only that destination after fresh account/access checks, never the current config destination. Legacy chat-ID holds remain readable. Keep absent or incompletely read messages uncertain; never resend. A dry run changes none. |
 | `history` | Add `{"run_id", "mode", "status", "created", "completed", "decisions", "duration_min", "scope_skips"}`. Keep the last 30 entries. |
 
 Write `runs/<run_id>/state.next.json` and check it with Python. Then copy the state file to its `.prev.json` backup (if it exists), and copy `state.next.json` to the state file.
@@ -153,7 +157,7 @@ a `Teams:` line only when `config.delivery.teams.enabled` is `true`.
 
 ```
 Daily Briefing <Ddd DD Mon> — <dl> deadlines · <d> decisions waiting[ · DRY RUN][ · PARTIAL]
-Report: <config.onedrive_web_folder>/Briefings/<run_id>/<file name>
+Report: <report link using the configured publication mapping>
 To Do: <To Do outcome>
 Podcast: <podcast outcome>
 [Teams: <Teams delivery outcome>]
@@ -179,9 +183,11 @@ Add `PARTIAL` when a phase result is `partial`, when the To Do line reports
 delivery is `blocked`, `failed` or `uncertain`. A `dry_run` or `disabled`
 podcast or Teams delivery and a dry-run To Do line are not partial.
 
-`onedrive_web_folder` is the verified HTTPS base corresponding to DATA, not
-its `Briefings` subfolder. Append `/Briefings/<run_id>/<file name>` for both
-report and MP3. Local existence alone does not prove sync or access.
+When `local_output_folder` is set, `onedrive_web_folder` corresponds to that
+output root: append `/<run_id>/<file name>` for report and MP3. When omitted,
+preserve the legacy DATA mapping and append `/Briefings/<run_id>/<file name>`.
+Without a web base, use the actual absolute local artifact path.
+Local existence alone does not prove sync or access.
 Use the same OneDrive base for the report and the MP3; do not upload or share a
 file. If a verified web folder is not configured, use local file links in the
 host's final response instead. Only the opt-in plugin delivery of step 2b

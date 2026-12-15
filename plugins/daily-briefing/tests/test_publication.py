@@ -1,6 +1,7 @@
 """Offline publication paths. Requires the runner's existing PowerShell."""
 
 import os
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -121,6 +122,52 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((self.data / "Briefings" / RUN).is_dir())
         self.assertFalse((self.data / "runs").exists())
+
+    def output_config(self, value):
+        (self.data / "config.json").write_text(json.dumps({"local_output_folder": value}), encoding="utf-8")
+
+    def test_separate_output_root_creates_run_folder_without_publishing_private_data(self):
+        output = self.root / "OneDrive [synced]" / "Published"
+        self.output_config(str(output))
+        marker = self.data / "state.json"
+        marker.write_bytes(b"private")
+        result = self.prepare()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(Path(result.stdout.strip()), output / RUN)
+        self.assertEqual({path.name for path in output.iterdir()}, {RUN})
+        self.assertFalse((self.data / "Briefings").exists())
+        self.assertEqual(marker.read_bytes(), b"private")
+        report = output / RUN / "report.md"
+        report.write_bytes(b"keep")
+        self.assertEqual(self.prepare().returncode, 0)
+        self.assertEqual(report.read_bytes(), b"keep")
+
+    def test_invalid_output_root_does_not_fall_back_to_data(self):
+        for value in ("relative", str(self.data / ".." / "outside"), "", None, 42):
+            with self.subTest(value=value):
+                self.output_config(value)
+                result = self.prepare()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout.strip(), "")
+        self.assertFalse((self.data / "Briefings").exists())
+        self.assertFalse((self.root / "outside").exists())
+
+    def test_redirected_output_ancestor_is_rejected(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        alias = self.root / "alias"
+        self.link(alias, outside)
+        self.output_config(str(alias / "Published"))
+        self.assertNotEqual(self.prepare().returncode, 0)
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertFalse((self.data / "Briefings").exists())
+
+    def test_invalid_config_does_not_fall_back_to_data(self):
+        for text in ("{", "", "null", "[]", '[{"local_output_folder": "relative"}]'):
+            with self.subTest(text=text):
+                (self.data / "config.json").write_text(text, encoding="utf-8")
+                self.assertNotEqual(self.prepare().returncode, 0)
+        self.assertFalse((self.data / "Briefings").exists())
 
     def test_existing_folder_and_files_are_reused_without_changes(self):
         folder = self.data / "Briefings" / RUN

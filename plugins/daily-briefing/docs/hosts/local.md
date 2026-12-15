@@ -47,4 +47,4 @@ desktop, Microsoft 365, Browser plugin and Playwright sign-ins are never assumed
 to be shared.
 
 The runner is a local prompt, not a verified native import schema. Scheduling,
-connected tools and Teams self-chat tools must be checked on the installed host.
+connected tools and Teams destination read/send tools must be checked on the installed host.

@@ -14,8 +14,13 @@ import { createBinding } from "./binding.mjs";
 
 const assets = new Map([
     ["/", ["index.html", "text/html; charset=utf-8"]],
-    ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
+    ["/app.js", ["assets/app.js", "text/javascript; charset=utf-8"]],
     ["/style.css", ["style.css", "text/css; charset=utf-8"]],
+    ["/monaco.js", ["assets/monaco.js", "text/javascript; charset=utf-8"]],
+    ["/monaco.css", ["assets/monaco.css", "text/css; charset=utf-8"]],
+    ["/codicon.ttf", ["assets/codicon.ttf", "font/ttf"]],
+    ["/monaco-editor-worker.js", ["assets/monaco-editor-worker.js", "text/javascript; charset=utf-8"]],
+    ["/monaco-json-worker.js", ["assets/monaco-json-worker.js", "text/javascript; charset=utf-8"]],
 ]);
 
 // The configuration schema has one source at the plugin root; the extension loads in place.
@@ -44,7 +49,7 @@ export async function createStore(file, schema) {
             unknown: draft ? unknownPointers(draft, schema) : [],
             errors: validation.errors, warnings: validation.warnings,
             dirty: Boolean(draft) && (!disk.exists || serialize(draft) !== serialize(disk.value)),
-            hash: digest(text), backup: lastBackup,
+            hash: digest(text), backup: lastBackup, ...(draft ? { text } : {}),
         };
     }
 
@@ -63,6 +68,15 @@ export async function createStore(file, schema) {
                     delete draft.onedrive_folder;
                     delete draft.onedrive_web_folder;
                 }
+            } else if (operation === "catalog") {
+                if (!draft) throw new ConfigError("parse_error", "Fix the JSON file first, then reload.", 409);
+                // Resolve and consume the opaque intent inside the same serialized
+                // boundary as the leaf edit. A queued Apply cannot bless a new base.
+                const resolved = metadata();
+                const next = applyEdits(draft, [{ op: "set", keys: resolved.keys, value: resolved.value }], schema);
+                resolved.consume();
+                draft = next;
+                reviewed = null;
             } else if (operation === "edit") {
                 if (!draft) throw new ConfigError("parse_error", "Fix the JSON file first, then reload.", 409);
                 draft = applyEdits(draft, input.edits, schema);
@@ -73,7 +87,8 @@ export async function createStore(file, schema) {
                 reviewed = null;
             } else if (operation === "preview") {
                 reviewed = { version, hash: digest(draftText()) };
-                return { ...snapshot(), diff: diffLines(disk.exists ? disk.text : "", draftText()) };
+                const original = disk.exists ? disk.text : "", modified = draftText();
+                return { ...snapshot(), diff: diffLines(original, modified), diffText: { original, modified } };
             } else if (operation === "save") {
                 if (!draft) throw new ConfigError("parse_error", "Nothing valid to save.", 409);
                 const text = draftText();
@@ -97,11 +112,12 @@ export async function createStore(file, schema) {
     return {
         snapshot,
         mutate: (operation, input, guard) => {
-            if (operation === "metadata") throw new ConfigError("readonly", "Only the metadata resolver can edit OneDrive fields.");
+            if (operation === "metadata" || operation === "catalog") throw new ConfigError("readonly", "Only the metadata resolver can apply metadata intents.");
             return mutate(operation, input, undefined, guard);
         },
         oneDriveBinding: () => structuredClone(draft?.onedrive_folder),
         setOneDrive: (expectedVersion, metadata, guard) => mutate("metadata", { version: expectedVersion }, metadata, guard),
+        setCatalogList: (input, resolve, guard) => mutate("catalog", input, resolve, guard),
         async status() {
             const current = await readConfig(file);
             const state = snapshot();
@@ -135,7 +151,8 @@ export async function startServer(store, options) {
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Content-Type-Options", "nosniff");
         res.setHeader("Referrer-Policy", "no-referrer");
-        res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'");
+        // Monaco's built-in UI glyphs include data images, not remote resources.
+        res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'");
         const json = (status, data) => {
             res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
             res.end(JSON.stringify(data));
@@ -158,7 +175,15 @@ export async function startServer(store, options) {
                     throw new ConfigError("invalid_content_type", "Expected application/json.", 415);
                 const input = await readBody(req);
                 json(200, await binding.mutate(url.pathname.slice(5), input));
-            } else if (req.method === "POST" && /^\/api\/folders\/(validate-local|use-local|connections|roots|children|select|confirm|refresh|local-links|cancel)$/.test(url.pathname)) {
+            } else if (req.method === "POST" && /^\/api\/mailbox\/(open|connections|connect|browse|more|cancel)$/.test(url.pathname)) {
+                if (!/^application\/json(;|$)/.test(req.headers["content-type"] ?? ""))
+                    throw new ConfigError("invalid_content_type", "Expected application/json.", 415);
+                json(200, await binding.mailboxAction(url.pathname.slice(13), await readBody(req)));
+            } else if (req.method === "POST" && /^\/api\/tenants\/(list|cancel)$/.test(url.pathname)) {
+                if (!/^application\/json(;|$)/.test(req.headers["content-type"] ?? ""))
+                    throw new ConfigError("invalid_content_type", "Expected application/json.", 415);
+                json(200, await binding.tenantAction(url.pathname.slice(13), await readBody(req)));
+            } else if (req.method === "POST" && /^\/api\/folders\/(validate-local|use-local|connections|roots|children|select|confirm|refresh|local-links|cancel|cancel-online)$/.test(url.pathname)) {
                 if (!/^application\/json(;|$)/.test(req.headers["content-type"] ?? ""))
                     throw new ConfigError("invalid_content_type", "Expected application/json.", 415);
                 json(200, await binding.action(url.pathname.slice(13), await readBody(req)));

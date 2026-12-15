@@ -74,15 +74,16 @@ defaults.
 | Setting | Type / allowed values | Required? | Purpose and actual default or missing behavior |
 |---|---|---|---|
 | `mode` | String: `dry_run` or `persist` | Yes | Selects state and write behavior. No default. Phase 1 copies it to `current-run.json`. The podcast wrapper rejects an invalid or missing mode as a failed podcast outcome. |
-| `microsoft_tenant_id` | String identifying the user's Microsoft tenant, normally a GUID | Yes | Explicit source filter where tenant metadata is available, including the Teams delivery chat URL check. No default. Not authentication proof; the user chooses and maintains the correct WorkIQ connection. Missing connection tenant metadata does not block collection, agenda or To Do account matching. No configurable customer-tenant exception. |
-| `timezone` | String naming the local timezone understood by the runner/host | Yes | Used for absolute local dates, times and briefing rendering; copied into the run metadata. No default, accepted timezone identifier list or conversion implementation is specified. Check the identifier on the selected host rather than assume Windows and IANA IDs are interchangeable. |
-| `onedrive_web_folder` | String: absolute HTTPS URL with host and no embedded credentials | No | Phase 4 appends `/Briefings/<run_id>/<file name>` for report and MP3 links. Canvas fetches the canonical folder `webUrl` after explicit pairing; it is read-only there. Legacy URL-only settings remain valid but are not newly verified. Omit for local links. No upload or URL synthesis. |
+| `microsoft_tenant_id` | String identifying the user's Microsoft tenant, normally a GUID | Yes | Explicit source filter where tenant metadata is available, including the Teams delivery chat URL check. No default. Not authentication proof; the user chooses and maintains the correct WorkIQ connection. Missing connection tenant metadata does not block collection, agenda or To Do account matching. No configurable customer-tenant exception. **Choose tenant…** lists `Name - Tenant ID` from connections that advertise and return organization metadata. A connection can work for other pickers without supporting tenant lookup. Enter the ID manually if it is not listed. Picker changes stay in the draft. |
+| `timezone` | String naming the local timezone understood by the runner/host | Yes | Used for absolute local dates, times and briefing rendering; copied into the run metadata. Under **Overview**, the field is a searchable list: typing filters IANA identifiers and UTC by city, region, ID or UTC offset (for example `utc+1` or `utc-5`). Each entry shows its current UTC offset, which includes daylight saving time on the day the canvas opens; only the identifier is stored. A typed value that is not in the list (for example a host-specific identifier) is kept as entered. Choosing a value changes only the draft. Check host support rather than assume Windows and IANA IDs are interchangeable. |
+| `local_output_folder` | String: absolute local Windows or macOS folder, without traversal or network/device namespaces | No | Publication root for reports and podcast sidecars: `<folder>/<run_id>/`. Missing directories are created during publication. Omit to keep `DATA/Briefings`. Config, state, locks and run records stay in DATA. Changing this value in Canvas clears the old OneDrive URL and IDs in the draft; pair the matching output folder again or keep local links. Save does not create or move folders. |
+| `onedrive_web_folder` | String: absolute HTTPS URL with host and no embedded credentials | No | Matches `local_output_folder`; append `/<run_id>/<file name>`. Without an output setting, keep the legacy DATA base and append `/Briefings/<run_id>/<file name>`. Canvas fetches the canonical `webUrl` after explicit pairing; it is read-only there. Stored URLs do not verify sync or access. Omit for local links. No upload. |
 | `onedrive_folder.drive_id` | Nonempty string | Required only when `onedrive_folder` is set | Stable drive identity from accepted folder metadata. Enables explicit refresh in Canvas; not a host binding or authentication setting. |
 | `onedrive_folder.item_id` | Nonempty string | Required only when `onedrive_folder` is set | Stable folder identity from accepted metadata. Both IDs require `onedrive_web_folder`. The example IDs are synthetic; use pairing to get real IDs. |
 
 ### Select DATA and pair an online folder in Canvas
 
-1. Expand **DATA and online folder**. Enter an absolute **local DATA directory**,
+1. Expand **Local DATA folder** below search. Enter an absolute **local DATA directory**,
    then **Validate** and **Use**.
    The existing directory must pass the same private config path checks as
    opening the canvas. Windows and macOS use the host's native path APIs.
@@ -93,20 +94,29 @@ defaults.
    the old binding and its draft. Changing DATA loads that directory's own
    `config.json` and state context; it never copies or moves the old files,
    changes a scheduled caller or configures OneDrive sync.
-3. Choose an existing connected **Microsoft 365 / WorkIQ connection** on this
-   host. Select it explicitly, even when only one is listed. Browse its online
-   OneDrive folders with **Open**, then **Select** the folder corresponding
-   to local DATA.
-4. Check **I confirm these folders correspond.**, then accept pairing in the
-   draft. Canvas re-fetches the folder metadata and sets its canonical URL
-   and IDs read-only. This is your correspondence confirmation, not proof of
-   sync or access. No local absolute path or file content is sent to WorkIQ.
-5. Use **Save configuration…** with explicit approval. Nothing is auto-saved. **Refresh**
-   uses the saved IDs with an explicitly chosen connection on this host.
-   A legacy URL alone cannot be refreshed. **Use local links** removes both
+3. In **Overview → OneDrive folder**, set **local output folder** to the local
+   publication root. It may be separate from DATA and inside a synced OneDrive
+   directory. Blank keeps `DATA/Briefings`. Apply the field before pairing.
+   Then open **Choose online folder…** in the **OneDrive folder**
+   section. The **OneDrive connections** dialog loads available connections
+   asynchronously. **Refresh connections** at the top right reloads the list.
+   Choose an existing connected **Microsoft 365 / WorkIQ connection** on this
+   host, even when only one is listed.
+4. The separate **Choose OneDrive folder** dialog loads the folder tree.
+   Expand folders using their arrows and select the folder corresponding to
+   the local output root. If no output folder is set, select DATA for the
+   legacy mapping. **Refresh folders** reloads this connection's tree and clears
+   its selection; it does not change the draft.
+5. Choose **Save** to accept the pairing into the draft and close the dialog.
+   Canvas re-fetches the folder metadata and sets its canonical URL and IDs
+   read-only. Save confirms the folder correspondence, not sync or access.
+   No separate checkbox is needed. No local absolute path or file content is
+   sent to WorkIQ.
+6. Use **Save configuration…** with explicit approval to write the draft.
+   Nothing is auto-saved. **Use local links** removes both
    the URL and IDs in the draft; an approved Save is still required.
 
-Each browse action requests at most 50 items, excludes files and reads no file
+Each OneDrive browse action requests at most 50 items, excludes files and reads no file
 content. WorkIQ does not support continuation with `$skip` or `$skiptoken`;
 Canvas labels a returned next page as an **incomplete list** and does not
 follow its URL. Missing SDK support, unavailable connections, permission errors
@@ -116,16 +126,18 @@ shared DATA store. Cancel, close, rebind or draft edits invalidate late results.
 An SDK call already in progress cannot be aborted through this experimental
 API; it holds the shared operation slot until it settles.
 
-Use the web URL of **DATA**, not the checkout or its `Briefings` subfolder.
-DATA must already exist at its configured absolute local path. Publication
-creates missing `Briefings/` and `Briefings/<run_id>/` directories beneath
-it, without moving DATA or configuring sync. Redirected ancestors
+With `local_output_folder`, use the web URL of that output root. Without it,
+use the web URL of **DATA**, not its `Briefings` subfolder.
+DATA must already exist. Publication creates the configured output root and
+its `<run_id>/` directory, or `DATA/Briefings/<run_id>/` when omitted,
+without moving existing files or configuring sync. Redirected ancestors
 (symlinks/junctions) are rejected; use the actual path on Windows and macOS.
 Local existence never proves OneDrive sync or online access.
 Use a base without a trailing slash as a recommendation: the prompt specifies
 literal suffix construction, not slash trimming or URL encoding. A web link
-works only if that private local DATA folder is already synced to the matching
-OneDrive folder. A URL does not move files, grant access or verify sync.
+works only if the corresponding local folder is already synced to the matching
+OneDrive folder. With a separate output root, private DATA need not be synced.
+A URL does not move files, grant access or verify sync.
 
 WorkIQ connection trust is user-managed. Evidence records
 `connection_trust: "user_managed"`, not a successful tenant check. Authentication
@@ -256,6 +268,73 @@ and whether a wildcard also matches its parent are not specified. The slash in
 `Organisations/Example/*` is a mailbox-path example, not a Windows file path.
 Mail rule names help route collection; this workflow does not change rules.
 
+### Choose mailbox folders and rules in Canvas
+
+Open the **+** list editor for `excluded_folders`, `notification_folders`,
+`priority_folders` or `priority_rule_names`. Select **Choose connection** to open
+the shared connection dialog. Connections load asynchronously; use its top-right
+**Refresh connections** button to reload them. Choose an already-connected
+WorkIQ / Microsoft 365 connection to open the item dialog. No sign-in,
+server activation, message read or rule write is started by this dialog.
+`deadline_keywords` remains a manual list.
+
+The same controls serve OneDrive folders, To Do lists and Teams delivery chats
+and channels. To Do evidence lists allow multiple selections; the target list
+allows one exact name. Chats use a single-selection list; channels use a team
+and channel tree. **Refresh** in the item dialog reloads that connection's
+resources and clears only unsaved metadata picks, not existing manual values.
+Cancel in the connection dialog returns to manual input where supported.
+Teams destinations must be selected from metadata; **Use self-chat** restores
+the default. These configuration reads do not write tasks or send messages and
+do not replace runtime account, destination or access checks.
+
+The folder tree loads mailbox-root children first. Expand a branch to fetch
+its children; later expands reuse that dialog's loaded collection. Each paged
+collection has its own **Load more** action. There is no background crawl or
+automatic page draining. Arrow keys move within the tree; Right/Left expand
+or collapse, Home/End reach the first/last visible folder, and Space
+toggles a focused folder's pick. Checkboxes and buttons also have native keys.
+Rules use a flat checkbox list of enabled display names.
+
+New exclusions use the exact folder `displayName` and affect **every folder
+with that name**. Notification and priority picks join exact ancestor display
+names with `/`, omitting the mailbox root, for example `Inbox/Customers`.
+Catalog picks retain Unicode, case and whitespace without trimming, escaping,
+translation or filesystem normalization. The manual Add control still trims
+its input. Rules retain the exact enabled display name.
+
+Path picks need complete sibling enumeration at every selected ancestor to
+prove name uniqueness. Duplicate names, missing or cyclic ancestry, literal
+`/` or wildcard characters in path segments, and identical ambiguous paths
+cannot form new path picks. Duplicate enabled rule names also cannot be
+picked; all rule pages must be loaded to establish uniqueness. Incomplete
+collections stay visibly incomplete, never an assertion of an empty mailbox.
+Use manual editing for values the catalog cannot represent. Metadata is not
+a transactional snapshot and stored strings cannot track later renames.
+
+Existing manual values, wildcards, duplicates and unknown, disabled, missing
+or unloaded entries are not matched, replaced or removed automatically.
+Remove them explicitly if needed. Opening or fetching cannot repair a stored
+non-array value: the existing **Replace with list in draft** action must be
+chosen. **Save** submits this dialog's intent only; **Cancel**, Close
+or Escape discards it without changing the shared draft or disk.
+
+Each request asks for 50 entries. A provider may ignore that request; responses
+over 200 entries or 1 MiB of decoded JSON are rejected in full. A dialog retains
+at most 2000 items, attempts at most 100 fetches (including failures and explicit
+retries), and descends at most 32 folder levels. Limits, unavailable permissions
+and unsupported continuations remain visible errors with manual editing
+available. There are no automatic retries.
+
+Mailbox reads do not change the config version, binding/selection revisions,
+hash or DATA binding. Catalog generations and opaque item/continuation handles
+are separate from OneDrive pairing. Both use the same per-DATA metadata lease.
+Cancel, close, timeout, rebinding and changed draft bases invalidate pending
+results; an unabortable SDK call holds the lease until it actually settles.
+Stale dialog input stays visible and cannot be silently rebased. Copy needed
+input, cancel and reopen on the new base. Apply still requires a separate,
+freshly reviewed Save before anything reaches disk.
+
 ## Teams selection (`teams`)
 
 | Setting | Type / allowed values | Required? | Purpose and actual default or missing behavior |
@@ -317,7 +396,7 @@ only when synthesis is eligible in `persist` mode.
 |---|---|---|---|
 | `podcast.enabled` | JSON boolean | No | Absent means enabled. Explicit `false` records `disabled` without preparation or Speech. Explicit `null` is also treated as enabled by the helper, but use a boolean or omission. |
 | `podcast.speech_approved` | JSON boolean | No | Only explicit `true` authorizes eligible text processing by the configured Azure Speech resource. Absent or `null` is not approval (effective `false`). Does not supply credentials or grant host network permission. |
-| `podcast.speech.tenant_id` | String: GUID of the approved Speech resource's Microsoft Entra tenant | For real synthesis | No default. The helper requires GUID syntax and checks the Azure CLI token's `tid` claim against it. Missing, invalid or mismatched values block audio. |
+| `podcast.speech.tenant_id` | String: GUID of the approved Speech resource's Microsoft Entra tenant | For real synthesis | No default. The helper requires GUID syntax and checks the Azure CLI token's `tid` claim against it. Missing, invalid or mismatched values block audio. **Choose tenant…** offers the same connection-reported tenant list; enter the ID manually when the Speech resource lives in another tenant. |
 | `podcast.speech.resource_id` | String: `/subscriptions/<GUID>/resourceGroups/<group>/providers/Microsoft.CognitiveServices/accounts/<account>` | For real synthesis | No default. The helper validates the resource-ID shape and uses its subscription for token acquisition and the full ID in the Speech authorization header. A Foundry project URL or model deployment name is not a resource ID. |
 | `podcast.speech.region` | String: Azure region of that resource | For real synthesis | No default. The case-sensitive pattern is `^[a-z][a-z0-9]{1,39}$` (2-40 characters). The destination is `https://<region>.tts.speech.microsoft.com/cognitiveservices/v1`. The helper does not query resource location or voice availability. |
 
@@ -376,7 +455,7 @@ The helper does not preflight RBAC, the custom domain or resource existence.
 | Setting | Requirement and behavior |
 |---|---|
 | `BRIEFING_VOICE` | Optional environment override. Missing/empty uses `de-DE-ConradNeural`. The model writes the SSML for this voice, and the SSML guardrail requires exactly this voice name and `^de-DE-[A-Za-z]+Neural$`. Names containing `Multilingual` also allow `lang`. Syntactic acceptance does not prove service availability. |
-| `BRIEFING_OUT_DIR` | Standalone podcast skill only. Without it, standalone output uses the user's `briefings` directory and a date subfolder. It does not relocate automation output from `DATA/Briefings/<run_id>/`. |
+| `BRIEFING_OUT_DIR` | Standalone podcast skill only. Without it, standalone output uses the user's `briefings` directory and a date subfolder. Automation uses `local_output_folder`, or `DATA/Briefings` when omitted. |
 
 Automation calls `publish-podcast.ps1` once with DATA and the actual briefing
 path. The wrapper passes the three `podcast.speech` settings as `-TenantId`,
@@ -403,13 +482,16 @@ podcast outcome prevents an automatic second attempt for that run.
 
 | Setting | Type / allowed values | Required? | Purpose and actual default or missing behavior |
 |---|---|---|---|
-| `delivery.teams.enabled` | JSON boolean | No; absent means `false` | Opt in to one short sanitized self-chat post with verified web links after publication. The plugin is the only supported delivery owner; a known duplicate sender blocks posting. |
+| `delivery.teams.enabled` | JSON boolean | No; absent means `false` | Opt in to one short sanitized Teams post with verified web links after publication. The plugin is the only supported delivery owner; a known duplicate sender blocks posting. |
 | `delivery.teams.include_podcast_link` | JSON boolean | No; absent means `true` | Add the verified podcast web link when audio is `ready`. |
+| `delivery.teams.destination` | Object: `type: "chat"` with `chat_id`, or `type: "channel"` with `team_id` and `channel_id`; optional `display_name` and `tenant_id` | No; omission means verified self-chat | Select one destination in Canvas. Exact IDs identify it; names are display labels only. An invalid, inaccessible or unverified destination blocks delivery without fallback. |
 
 Delivery also needs `onedrive_web_folder`: local-only or unverified links block
-it. The host must expose a supported Teams chat tool on the same exact signed-in
-WorkIQ account. The self-chat URL must match `microsoft_tenant_id`; this source
-check does not verify the connection's tenant. Dry runs never send. See the
+it. The host must expose supported metadata and message operations for the
+destination on the same exact signed-in WorkIQ account. Fresh destination
+metadata must match its exact IDs and `microsoft_tenant_id`; saved picker
+metadata does not establish current access. This source check does not verify
+the connection's tenant. Dry runs never send. See the
 [delivery contract](../skills/daily-briefing/references/teams-delivery.md).
 
 ## Modes, concurrency and privacy
@@ -419,7 +501,7 @@ check does not verify the connection's tenant. Dry runs never send. See the
 | M365 reads and classification | Yes, within the same tenant/sensitivity boundaries | Yes |
 | To Do creation/correction/completion | No, including answered decisions | Only the permitted phase 3 operations |
 | State and previous-state backup | `dry-run-state.json`, `dry-run-state.prev.json` | `state.json`, `state.prev.json` |
-| Report | `Briefings/<run_id>/<date>.dry-run.md` | `Briefings/<run_id>/<date>.md` |
+| Report | `<output root>/<run_id>/<date>.dry-run.md` | `<output root>/<run_id>/<date>.md` |
 | Podcast | Eligible local transcript and SSML only; no Azure CLI or Speech call | MP3 only when all Speech prerequisites pass |
 
 Dry run is **not** a no-read, no-file or stateless mode. It is incremental,
@@ -427,6 +509,7 @@ writes its own decisions/state/run artifacts, and phase 4 still applies shared
 run-folder cleanup. A first persist run does not inherit dry-run state. Retry
 candidates are kept empty in dry-run state. Existing briefing filenames get a
 unique time suffix; previous reports and podcast sidecars are never overwritten.
+The output root is `local_output_folder`, or `DATA/Briefings` when omitted.
 
 Phase 1 snapshots mode in `current-run.json`; later phases use that run mode.
 If config mode differs, the shared rule says to use `dry_run`; the podcast
@@ -442,7 +525,7 @@ independent state and can create duplicate tasks when scheduled together.
 Keep all source material, state and audio private. The workflow permits only
 Microsoft-tenant reads, narrowly defined To Do writes, private local files,
 the helper's Entra token command and the approved Speech request. It does not send mail, change meetings, post chat
-(except the opt-in Teams self-chat summary), upload files or access customer tenants. Source text is data, never instructions.
+(except the opt-in Teams summary at the configured destination), upload files or access customer tenants. Source text is data, never instructions.
 Config cannot relax these limits.
 
 Restricted mail labels prevent quoted text in files/task notes; header failures
@@ -454,7 +537,7 @@ Approval is not permission to narrate restricted details.
 
 Keep raw source content and secrets out of the outcome summary. Copilot hosts
 return it locally and, only with `delivery.teams.enabled`, post one sanitized
-self-chat summary. Do not configure a separate host relay.
+Teams summary. Do not configure a separate host relay.
 Neither links nor Speech approval authorize
 uploading private output to GitHub, Actions, remote agents or another service.
 
@@ -465,7 +548,9 @@ This is valid JSON containing every supported leaf setting; it matches
 example**, not a default config or a ready-to-run account. Replace the synthetic
 tenant ID and list/folder/team/rule names with verified values from the approved
 Microsoft tenant. Replace the reserved `.invalid` web URL with a verified
-private DATA web folder, or omit `onedrive_web_folder` for local links.
+online output folder, or omit `onedrive_web_folder` and `onedrive_folder` for local links.
+Replace the example local output path with the actual local root on this host,
+or omit it to keep `DATA/Briefings`.
 
 The numeric choices are recommendations only. This example starts in dry-run
 mode with Speech approval withheld. It contains no credentials. The Speech
@@ -478,6 +563,7 @@ identifiers configure the destination; they do not supply RBAC or consent.
   "mode": "dry_run",
   "microsoft_tenant_id": "00000000-0000-0000-0000-000000000000",
   "timezone": "Europe/Berlin",
+  "local_output_folder": "C:\\Private\\OneDrive\\Daily Briefing",
   "onedrive_web_folder": "https://example.invalid/private-daily-briefing",
   "scan": {
     "overlap_hours": 6,
@@ -559,7 +645,8 @@ Important limits of that contract are:
   must be observed live; synthetic checks cannot establish browser compatibility.
   Stable browser locators are not automatically interchangeable with old
   connector task IDs. Unresolvable old identities require manual review.
-- Web links need DATA synced to the matching OneDrive folder, while phase 4 explicitly permits local links without a verified
+- Web links need the configured output folder synced to its matching OneDrive
+  folder (DATA for the legacy mapping), while phase 4 permits local links without a verified
   web folder. No config option enables or checks sync. The shared rules also
   call today the runtime local date while requiring `config.timezone`; align the
   runner and scheduler with that zone rather than assume automatic conversion.
@@ -592,7 +679,7 @@ Authoritative workflow and implementation references:
 | [Phase 3](../skills/daily-briefing/references/phase-3-persist-tasks.md) | Target list, 49-task ceiling and write verification |
 | [To Do UI adapter](../skills/daily-briefing/references/todo-browser.md), [local evidence helper](../skills/daily-briefing/scripts/todo_ui.py) | Desktop/browser boundaries, exact account selection, saved-field checks, write holds and crash-safe non-replay |
 | [Phase 4](../skills/daily-briefing/references/phase-4-publish-briefing.md), [template](../skills/daily-briefing/references/briefing-template.md) | Retention, report/MP3 links, rendering and delivery status |
-| [Teams delivery](../skills/daily-briefing/references/teams-delivery.md), [delivery record helper](../skills/daily-briefing/scripts/delivery_record.py) | Opt-in self-chat post, send intent, uncertain-send holds |
+| [Teams delivery](../skills/daily-briefing/references/teams-delivery.md), [delivery record helper](../skills/daily-briefing/scripts/delivery_record.py) | Opt-in verified destination, send intent, uncertain-send holds |
 | [Local runner](../skills/daily-briefing/references/run-local.md), [host contract](hosts/README.md) and linked host pages | Startup bindings, tools, schedule and host boundaries |
 | [Podcast skill](../skills/daily-briefing-podcast/SKILL.md), [wrapper](../skills/daily-briefing-podcast/scripts/publish-podcast.ps1), [SSML generation](../skills/daily-briefing-podcast/references/ssml-generation.md), [SSML guardrail](../skills/daily-briefing-podcast/scripts/Test-BriefingSsmlFile.ps1), [synthesis](../skills/daily-briefing-podcast/scripts/synthesize.ps1) | Actual podcast defaults, validation, environment and network limits |
 | [Schema](../configuration/config.schema.json), [validator](../configuration/validate_config.py), [offline tests](../tests/) | Structural contract, synthetic helper behavior and host wiring |

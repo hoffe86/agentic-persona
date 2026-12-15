@@ -39,6 +39,14 @@ def _walk(value, schema: dict, pointer: str, errors: list, warnings: list) -> No
     if expected and not _type_ok(value, expected):
         errors.append(f"{pointer or '/'}: expected {expected}")
         return
+    if "oneOf" in schema:
+        matches = 0
+        for branch in schema["oneOf"]:
+            branch_errors: list = []
+            _walk(value, branch, pointer, branch_errors, [])
+            matches += not branch_errors
+        if matches != 1:
+            errors.append(f"{pointer}: must match exactly one supported shape")
     if "enum" in schema and value not in schema["enum"]:
         errors.append(f"{pointer}: not an allowed value")
     if isinstance(value, str):
@@ -84,6 +92,8 @@ def _walk(value, schema: dict, pointer: str, errors: list, warnings: list) -> No
                 _walk(item, properties[name], child, errors, warnings)
             elif isinstance(schema.get("additionalProperties"), dict):
                 _walk(item, schema["additionalProperties"], child, errors, warnings)
+            elif schema.get("additionalProperties") is False:
+                errors.append(f"{child}: unsupported property")
             elif properties:
                 warnings.append(f"{child}: unknown property (preserved, not supported)")
 
