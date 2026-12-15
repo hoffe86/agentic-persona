@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { runInNewContext } from "node:vm";
+import { canvasUi, approveSave, fieldControl } from "./ui-harness.mjs";
 import { createStore, loadSchema, startServer } from "../server.mjs";
 import { createBinding } from "../binding.mjs";
 import { applyEdits, localDataConfigPath, serialize, validateConfig } from "../config-io.mjs";
@@ -477,27 +477,8 @@ test("authenticated loopback startup and folder routes preserve transport and co
         assert.equal(JSON.parse(await fs.readFile(f.file, "utf8")).onedrive_folder.future, true);
     });
 
-    class Element {
-        constructor(tag) {
-            this.tag = tag; this.children = []; this.events = {};
-            this.disabled = false; this.value = ""; this.checked = false; this.readOnly = false;
-        }
-        append(child) { this.children.push(child); }
-        replaceChildren(...children) { this.children = children; }
-        setAttribute(name, value) { this[name] = value; }
-        removeAttribute(name) { delete this[name]; }
-        addEventListener(name, callback) { this.events[name] = callback; }
-    }
     async function ui(f, requests = []) {
-        const nodes = new Map();
-        const get = (id) => {
-            if (!nodes.has(id)) nodes.set(id, new Element("div"));
-            return nodes.get(id);
-        };
-        runInNewContext(await fs.readFile(new URL("../app.js", import.meta.url), "utf8"), {
-            location: { hash: "#synthetic", pathname: "/" }, history: { replaceState() {} },
-            document: { getElementById: get, createElement: (tag) => new Element(tag), body: new Element("body") },
-            fetch: async (route, options) => {
+        return canvasUi(async (route, options) => {
                 requests.push({ route, method: options.method });
                 try {
                     const input = options.body ? JSON.parse(options.body) : undefined;
@@ -505,10 +486,7 @@ test("authenticated loopback startup and folder routes preserve transport and co
                         await f.binding.action(route.slice(13), input) : await f.binding.mutate(route.slice(5), input);
                     return { ok: true, json: async () => data };
                 } catch (error) { return { ok: false, json: async () => ({ message: error.message }) }; }
-            },
         });
-        await new Promise(setImmediate);
-        return get;
     }
     test("Canvas UI connects, selects, confirms, previews and saves through read-only metadata fields", async (t) => {
         const f = await fixture(t);
@@ -520,14 +498,14 @@ test("authenticated loopback startup and folder routes preserve transport and co
         assert.match(get("selected-folder").textContent, /https:\/\/example.invalid\/root/);
         get("correspond").checked = true;
         await get("confirm-pair").events.click();
-        assert.equal(get("save").disabled, true);
-        const general = get("fields").children.find((node) => node.children[0].children[0] === "general");
+        assert.equal(get("confirm-save").disabled, true);
+        const general = get("tab-panel");
         const urlField = general.children.find((node) => node.children?.[0]?.children?.[1]?.children?.[0]?.children?.[0] === "onedrive_web_folder");
         assert.equal(urlField.children[1].readOnly, true);
         assert.equal(urlField.children[0].children[0].disabled, true);
         await get("preview").events.click();
         assert.equal(get("save").disabled, false);
-        await get("save").events.click();
+        await approveSave(get);
         assert.equal(JSON.parse(await fs.readFile(f.file, "utf8")).onedrive_web_folder, "https://example.invalid/root");
         assert.equal(get("save").disabled, true);
     });
@@ -564,22 +542,22 @@ test("Canvas failed Save refreshes revisions, keeps draft, invalidates preview a
         }
         return mutate(action, ...args);
     };
-    await get("save").events.click();
+    await approveSave(get);
     assert.deepEqual(requests.slice(-2).map((r) => r.route), ["/api/save", "/api/state"]);
     assert.equal(requests.filter((r) => r.route === "/api/save").length, 1);
-    assert.equal(get("save").disabled, true);
+    assert.equal(get("confirm-save").disabled, true);
     assert.equal(get("diff").hidden, true);
     assert.equal(f.store.snapshot().dirty, true);
     assert.equal(f.store.snapshot().fields.find((v) => v.pointer === "/onedrive_web_folder").value, "https://example.invalid/child");
     assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
-    const general = get("fields").children.find((node) => node.children[0].children[0] === "general");
-    const timezone = general.children.find((node) => node.children?.[0]?.children?.[1]?.children?.[0]?.children?.[0] === "timezone").children[1];
+    const timezone = fieldControl(get, "/timezone");
     timezone.value = "UTC";
     await timezone.events.change();
     assert.equal(f.store.snapshot().fields.find((v) => v.pointer === "/timezone").value, "UTC");
     await get("preview").events.click();
     assert.equal(get("save").disabled, false);
-    await get("save").events.click();
+    await get("cancel-save").click();
+    await approveSave(get);
     assert.equal(f.store.snapshot().dirty, false);
     assert.equal(JSON.parse(await fs.readFile(f.file, "utf8")).timezone, "UTC");
 });
@@ -590,12 +568,174 @@ test("Canvas failed Save permits explicit Reload without silently discarding the
     const get = await ui(f);
     await get("preview").events.click();
     await fs.writeFile(f.file, serialize({ ...f.value, timezone: "UTC" }));
-    await get("save").events.click();
+    await approveSave(get);
     await get("reload").events.click();
     assert.equal(f.store.snapshot().dirty, true);
     await get("reload").events.click();
     assert.equal(f.store.snapshot().dirty, false);
     assert.equal(f.store.snapshot().fields.find((v) => v.pointer === "/timezone").value, "UTC");
+});
+
+test("Canvas Cancel stays reachable during an SDK lease and suppresses late lookup results", async (t) => {
+    const f = await fixture(t);
+    let settle;
+    let started;
+    const ready = new Promise(resolve => { started = resolve; });
+    const held = new Promise(resolve => { settle = resolve; });
+    f.api.listConfigured = () => { started(); return held; };
+    const get = await ui(f);
+    const finding = get("find-connections").click();
+    await ready;
+    assert.equal(get("cancel-folders").disabled, false);
+    await get("cancel-folders").click();
+    await finding;
+    assert.equal(get("connections").children.length, 0);
+    assert.equal(f.store.snapshot().dirty, false);
+    assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
+    settle({ servers: [{ name: "workiq", enabled: true, live: { status: "connected" } }] });
+    await new Promise(setImmediate);
+    assert.equal(get("connections").children.length, 0);
+    assert.equal(get("confirm-save").disabled, true);
+});
+
+test("Canvas metadata selections revoke approval even without changing configuration hash", async (t) => {
+    const f = await fixture(t);
+    await pair(f);
+    const get = await ui(f);
+    await get("save").click();
+    get("reviewed").checked = true;
+    get("reviewed").events.change();
+    assert.equal(get("confirm-save").disabled, false);
+    const hash = f.binding.snapshot().hash;
+    await get("find-connections").click();
+    assert.equal(f.binding.snapshot().hash, hash);
+    assert.equal(get("confirm-save").disabled, true);
+    assert.equal(get("reviewed").checked, false);
+    assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
+});
+
+test("Canvas list text survives a rejected edit and cannot silently retry against refreshed revisions", async (t) => {
+    const f = await fixture(t);
+    const requests = [];
+    const get = await ui(f, requests);
+    get("search").value = "/todo/evidence_lists";
+    get("search").events.input();
+    await fieldControl(get, "/todo/evidence_lists").click();
+    get("item-input").value = "Keep this text";
+    await get("add-item").click();
+    const mutate = f.store.mutate;
+    f.store.mutate = async (action, ...args) => {
+        if (action === "edit") throw new Error("Synthetic list write failure.");
+        return mutate(action, ...args);
+    };
+    await get("items-form").events.submit();
+    assert.match(get("items-list").textContent, /Keep this text/);
+    assert.match(get("items-error").textContent, /Synthetic list write failure/);
+    assert.equal(get("items-dialog").open, true);
+    await get("items-form").events.submit();
+    assert.equal(requests.filter(request => request.route === "/api/edit").length, 1);
+    assert.match(get("items-error").textContent, /shared draft or DATA binding changed/);
+    assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
+});
+
+test("Canvas DATA Validate, Save before Use and Cancel preserve both files until explicit rebinding", async (t) => {
+    let target;
+    const f = await fixture(t, { getStore: async () => target });
+    const second = path.join(f.directory, "second");
+    await fs.mkdir(second);
+    const secondFile = path.join(second, "config.json");
+    const secondValue = { ...example, timezone: "Europe/London" };
+    await fs.writeFile(secondFile, serialize(secondValue));
+    target = await createStore(secondFile, schema);
+    const get = await ui(f);
+    const timezone = fieldControl(get, "/timezone");
+    timezone.value = "UTC";
+    await timezone.events.change();
+    get("data-directory").value = second;
+    await get("validate-local").click();
+    await get("use-local").click();
+    assert.equal(f.binding.file, f.file);
+    assert.match(get("messages").textContent, /Save first/);
+    assert.equal(f.store.snapshot().dirty, true);
+    await get("cancel-folders").click();
+    assert.equal(f.binding.file, f.file);
+    assert.equal(f.store.snapshot().dirty, true);
+    assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
+    await get("validate-local").click();
+    await approveSave(get);
+    await get("use-local").click();
+    assert.equal(f.binding.file, secondFile);
+    assert.equal(fieldControl(get, "/timezone").value, "Europe/London");
+    assert.equal(JSON.parse(await fs.readFile(f.file, "utf8")).timezone, "UTC");
+    assert.deepEqual(JSON.parse(await fs.readFile(secondFile, "utf8")), secondValue);
+    assert.equal(get("reviewed").checked, false);
+});
+
+test("Canvas explicit Discard and use loads the chosen DATA without saving the old draft", async (t) => {
+    let target;
+    const f = await fixture(t, { getStore: async () => target });
+    const second = path.join(f.directory, "second");
+    await fs.mkdir(second);
+    const secondFile = path.join(second, "config.json");
+    await fs.writeFile(secondFile, serialize(example));
+    target = await createStore(secondFile, schema);
+    const get = await ui(f);
+    const timezone = fieldControl(get, "/timezone");
+    timezone.value = "UTC";
+    await timezone.events.change();
+    get("data-directory").value = second;
+    await get("validate-local").click();
+    await get("discard-use-local").click();
+    assert.equal(f.binding.file, secondFile);
+    assert.equal(f.store.snapshot().dirty, false);
+    assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
+});
+
+test("Canvas stale list dialog cannot apply to a new DATA binding", async (t) => {
+    let target;
+    const f = await fixture(t, { getStore: async () => target });
+    const second = path.join(f.directory, "second");
+    await fs.mkdir(second);
+    const secondFile = path.join(second, "config.json");
+    await fs.writeFile(secondFile, serialize(example));
+    target = await createStore(secondFile, schema);
+    const get = await ui(f);
+    get("search").value = "/todo/evidence_lists";
+    get("search").events.input();
+    await fieldControl(get, "/todo/evidence_lists").click();
+    get("item-input").value = "Old binding intent";
+    await get("add-item").click();
+    const local = await f.act("validate-local", { directory: second });
+    await f.act("use-local", { handle: local.local.handle });
+    await get("items-form").events.submit();
+    assert.match(get("items-error").textContent, /DATA binding changed/);
+    assert.match(get("items-list").textContent, /Old binding intent/);
+    assert.equal(target.snapshot().dirty, false);
+    assert.deepEqual(JSON.parse(await fs.readFile(secondFile, "utf8")), example);
+});
+
+test("closing Save while fresh preview is pending cannot reactivate approval on a late response", async (t) => {
+    const f = await fixture(t);
+    await pair(f);
+    let release;
+    let started;
+    const ready = new Promise(resolve => { started = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    const mutate = f.store.mutate;
+    f.store.mutate = async (action, ...args) => {
+        if (action === "preview") { started(); await gate; }
+        return mutate(action, ...args);
+    };
+    const get = await ui(f);
+    const opening = get("save").click();
+    await ready;
+    await get("cancel-save").click();
+    release();
+    await opening;
+    assert.equal(get("save-dialog").open, false);
+    assert.equal(get("reviewed").checked, false);
+    assert.equal(get("confirm-save").disabled, true);
+    assert.equal(f.store.snapshot().dirty, true);
 });
 
 test("even same-value metadata refresh invalidates an issued preview in the backend", async (t) => {

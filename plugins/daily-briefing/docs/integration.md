@@ -84,16 +84,27 @@ it never searches for DATA or chooses a default file. Cancelling opens no file.
 Reopening the same panel without input reuses its bound file. Hosts without
 native input dialogs require an explicit `configPath`.
 
+- **Navigation:** the native host-themed toolbar provides field search, Fields
+  and Changes views, Commands, More options and panel-lifetime toolbar pins.
+  Section tabs support arrow keys, Home/End and a More sections overflow menu.
+  Navigation never saves or starts metadata lookups. Native dialogs are required;
+  unsupported hosts show an error instead of loading another UI library.
 - **Fields:** every supported setting from the schema, shown as set, default
   or absent, so that leaving a value out (inheriting the default) differs from
   writing the default explicitly. Properties unknown to the schema are listed
   and preserved on save.
   `todo.evidence_list_aliases` is an optional JSON-object field mapping evidence
   names to string arrays. Invalid JSON stays unsaved; invalid map entries block
-  saving. The editor does not infer aliases from observed lists.
+  saving. The editor does not infer aliases from observed lists. Arrays use
+  Apply/Cancel list dialogs and permit repeated values. Unapplied field text
+  survives navigation and recovery; it blocks Save until applied or explicitly
+  discarded. Stale list intent cannot apply to a changed draft or DATA binding.
 - **Explicit save:** edits stay in an in-memory draft. Saving requires a fresh
   diff preview of exactly the text to be written and a draft without
-  validation errors.
+  validation errors. **Save configuration…** fetches that fresh preview and
+  shows checks and an explicit approval box. Cancel/Escape closes the dialog
+  without discarding the draft. Any edit, metadata action or error revokes
+  approval. Failed writes refresh revisions without an automatic retry.
 - **Safe write:** an existing file is first copied to a timestamped
   `config.json.bak-*` beside it; the new text is written to a temporary file
   and atomically renamed. A file changed on disk since loading is not
@@ -107,7 +118,7 @@ native input dialogs require an explicit `configPath`.
 - **Online pairing:** an explicit connection and online-folder selection,
   followed by **I confirm these folders correspond.**, resolves the folder's
   canonical URL and stable IDs into the draft. URL/ID fields cannot be edited
-  through the generic editor. Normal Preview/Save is still required.
+  through the generic editor. An explicitly approved Save is still required.
   Refresh by IDs and removal through **Use local links** are also explicit.
   See [the pairing steps](configuration.md#select-data-and-pair-an-online-folder-in-canvas).
 - **Isolation:** a loopback-only HTTP server per canvas instance, a random

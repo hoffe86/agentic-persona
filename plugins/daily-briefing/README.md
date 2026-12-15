@@ -114,12 +114,34 @@ directories within it. Private records remain in `runs/<run_id>/`.
 The helper does not upload files or configure OneDrive. Local existence does
 not prove sync or online access.
 
-The optional config Canvas can select another local DATA directory with
+The optional config Canvas uses the native Copilot configuration layout:
+status badges, field search, section tabs (with **More sections** on narrow
+panels), **Views**, **Commands** and **More options**. **Fields** has typed
+controls, list dialogs and the existing JSON-object editor; **Changes** shows
+the latest requested preview. Optional settings distinguish unset from an
+explicit default. Unsupported properties stay unchanged.
+
+**Save configuration…** fetches fresh checks and the exact diff. Check the
+approval box, then confirm Save. Cancel or Escape keeps the draft. Editing,
+folder actions and errors clear approval. Unapplied input survives navigation
+and blocks Save; add list text and Apply, correct invalid JSON, or explicitly
+discard unapplied input in Commands. A stale shared draft or DATA binding
+blocks old dialog intent instead of silently applying it to the new state.
+If a stored list has the wrong type, its dialog offers a replacement list.
+Cancel keeps the original value; Apply replaces it in the draft only.
+Toolbar pins live only in panel memory and reset when the panel closes.
+Search, tabs, view changes and pins do not save or contact Microsoft 365.
+
+Expand **DATA and online folder** to select another local DATA directory with
 **Validate / Use**. It can also pair it with an explicitly selected online
 OneDrive folder through an existing Microsoft 365 / WorkIQ connection.
 The canonical URL and stable IDs are read-only and enter only the draft;
-Preview/Save remains required. This works through the same session SDK on
+the approved Save remains required. This works through the same session SDK on
 Windows and macOS, with no sync detection, upload or new sign-in.
+Cancel remains available during a lookup; an SDK call already in progress
+holds its shared operation slot until it settles. A failed Save keeps the draft
+and clears approval, without retrying the write. Reload from disk requires a
+second click to discard unsaved work.
 See [folder pairing](docs/configuration.md#select-data-and-pair-an-online-folder-in-canvas).
 
 ## Key rules

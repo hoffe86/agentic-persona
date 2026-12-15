@@ -82,11 +82,13 @@ defaults.
 
 ### Select DATA and pair an online folder in Canvas
 
-1. Enter an absolute **local DATA directory**, then **Validate** and **Use**.
+1. Expand **DATA and online folder**. Enter an absolute **local DATA directory**,
+   then **Validate** and **Use**.
    The existing directory must pass the same private config path checks as
    opening the canvas. Windows and macOS use the host's native path APIs.
    There is no native directory picker in the SDK.
-2. With unsaved edits, use the normal **Preview diff** and **Save** before
+2. With unsaved edits, open **Save configuration…**, review its fresh checks
+   and diff, check approval and confirm Save before
    **Use**, or choose **Discard unsaved changes and use**. **Cancel** keeps
    the old binding and its draft. Changing DATA loads that directory's own
    `config.json` and state context; it never copies or moves the old files,
@@ -99,10 +101,10 @@ defaults.
    draft. Canvas re-fetches the folder metadata and sets its canonical URL
    and IDs read-only. This is your correspondence confirmation, not proof of
    sync or access. No local absolute path or file content is sent to WorkIQ.
-5. **Preview diff** and **Save** normally. Nothing is auto-saved. **Refresh**
+5. Use **Save configuration…** with explicit approval. Nothing is auto-saved. **Refresh**
    uses the saved IDs with an explicitly chosen connection on this host.
    A legacy URL alone cannot be refreshed. **Use local links** removes both
-   the URL and IDs in the draft; Preview and Save are still required.
+   the URL and IDs in the draft; an approved Save is still required.
 
 Each browse action requests at most 50 items, excludes files and reads no file
 content. WorkIQ does not support continuation with `$skip` or `$skiptoken`;
