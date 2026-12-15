@@ -12,7 +12,7 @@ import {
 import { createModel } from "./model.mjs";
 import { readHostTheme } from "./theme.mjs";
 import { Icon, Modal, ConnectionPicker, ItemPicker, ItemBrowser } from "./picker-controls.jsx";
-import { catalogSource } from "./catalog-sources.mjs";
+import { catalogSource } from "../shared/catalog-sources.mjs";
 import { CodeEditor } from "./code-editor.jsx";
 import { TimezoneCombobox } from "./timezone-combobox.jsx";
 import { TenantPicker } from "./tenant-picker.jsx";
@@ -66,6 +66,7 @@ function Help({ field }) {
 const defaultLabel = f => f.required ? "required — not set" : f.hasDefault
     ? `not set (default ${JSON.stringify(f.default)})` : "not set (feature off or host default)";
 const controlId = field => `field-${field.keys.join("-")}`;
+const fieldErrors = (errors, field) => errors.filter(e => e.startsWith(`${field.pointer}:`) || e.startsWith(`${field.pointer}/`));
 
 function FieldEditor({ m, field, theme }) {
     const codeRef = useRef(null);
@@ -73,7 +74,7 @@ function FieldEditor({ m, field, theme }) {
     const pending = m.pending.get(field.pointer);
     const raw = field.set ? field.value : "";
     const text = pending?.text ?? (field.type === "object" && field.set ? JSON.stringify(raw, null, 2) : String(raw ?? ""));
-    const problems = m.state.errors.filter(e => e.startsWith(`${field.pointer}:`) || e.startsWith(`${field.pointer}/`));
+    const problems = fieldErrors(m.state.errors, field);
     const common = { id, "aria-describedby": [field.description && hint, problems.length && `${id}-errors`].filter(Boolean).join(" ") || undefined,
         "aria-invalid": problems.length ? true : undefined };
     const status = pending ? "Unapplied" : field.readonly ? "Read-only" : field.set ? "Set" : "Not set";
@@ -198,7 +199,7 @@ function Fields({ m, theme }) {
     const sections = matches.map(([group, fields]) => ({ group, fields,
         label: group === "general" ? "Overview" : title(group),
         count: fields.length,
-        errors: fields.filter(f => m.state.errors.some(e => e.startsWith(`${f.pointer}:`) || e.startsWith(`${f.pointer}/`))).length }));
+        errors: fields.filter(f => fieldErrors(m.state.errors, f).length).length }));
     const fields = matches.find(([group]) => group === active)?.[1] ?? [];
     const subsections = new Map();
     for (const field of fields) {

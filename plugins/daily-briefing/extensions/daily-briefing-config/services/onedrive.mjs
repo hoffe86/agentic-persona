@@ -2,9 +2,9 @@
 // Contracts: SDK generated/rpc.d.ts (experimental mcp); Microsoft Learn
 // work-iq/mcp/tool-reference (fetch.results[].{statusCode,data}).
 import { randomUUID } from "node:crypto";
-import { ConfigError } from "./config-io.mjs";
+import { ConfigError } from "../server/config-io.mjs";
+import { isObject as object, mcpApi, validServers, isWorkIqConnection, hasFetchTool, hasSearchPaths } from "./workiq.mjs";
 
-const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const fail = (code, message) => { throw new ConfigError(code, message, 422); };
 const id = (v) => typeof v === "string" && v.trim().length > 0 && v.length <= 2048;
 const select = "$select=id,name,folder,parentReference,webUrl";
@@ -43,9 +43,8 @@ export function createOneDrive(session) {
     let selected;
     let currentConnection;
     const mcp = () => {
-        const api = session?.rpc?.mcp;
-        if (!api || !["listConfigured", "listTools", "callTool"].every((key) => typeof api[key] === "function"))
-            fail("sdk_unavailable", "This host does not support the experimental session MCP metadata API.");
+        const api = mcpApi(session);
+        if (!api) fail("sdk_unavailable", "This host does not support the experimental session MCP metadata API.");
         return api;
     };
     async function invoke(connection, toolName, args, check) {
@@ -84,13 +83,7 @@ export function createOneDrive(session) {
         check();
         if (!Array.isArray(tools?.tools) || tools.tools.some((t) => !object(t) || typeof t.name !== "string"))
             fail("metadata_malformed", "Unsupported connected tool response.");
-        const fetch = tools.tools.find((t) => t.name === "fetch");
-        const discovery = tools.tools.find((t) => t.name === "search_paths");
-        if (fetch?.inputSchema?.properties?.entityUrls?.type !== "array" ||
-            fetch.inputSchema.properties.entityUrls.items?.type !== "string" ||
-            !Array.isArray(fetch.inputSchema.required) || !fetch.inputSchema.required.includes("entityUrls") ||
-            discovery?.inputSchema?.properties?.query?.type !== "string")
-            fail("metadata_unavailable", "The selected connection does not expose supported WorkIQ metadata tools.");
+        if (!hasFetchTool(tools.tools) || !hasSearchPaths(tools.tools)) fail("metadata_unavailable", "The selected connection does not expose supported WorkIQ metadata tools.");
         const required = ["/me/drive", "/drives/{drive-id}/root", "/drives/{drive-id}/items/{driveItem-id}", "/drives/{drive-id}/items/{driveItem-id}/children"];
         const paths = [];
         for (const query of required) {
@@ -114,13 +107,11 @@ export function createOneDrive(session) {
                 fail("connection_unavailable", "Configured connections are unavailable on this host.");
             }
             check();
-            if (!Array.isArray(configured?.servers) || configured.servers.some((s) => !object(s) || typeof s.name !== "string" || typeof s.enabled !== "boolean"))
-                fail("metadata_malformed", "Unsupported configured connection response.");
+            if (!validServers(configured)) fail("metadata_malformed", "Unsupported configured connection response.");
             connections.clear();
             // Do not probe arbitrary servers. Configuration identity is the initial
             // candidate filter; the explicitly selected connection's schemas prove capability.
-            const candidates = configured.servers.filter((s) => s.enabled && s.live?.status === "connected" &&
-                /work\s*iq|microsoft\s*365/i.test(`${s.name} ${s.displayName ?? ""} ${s.sourcePlugin ?? ""}`));
+            const candidates = configured.servers.filter(isWorkIqConnection);
             const result = candidates.map((s) => {
                 const handle = randomUUID();
                 connections.set(handle, s);

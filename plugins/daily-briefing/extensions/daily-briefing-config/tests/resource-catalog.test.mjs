@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createMailbox } from "../mailbox.mjs";
-import { catalogSource, catalogSources } from "../catalog-sources.mjs";
-import { createBinding } from "../binding.mjs";
-import { createStore, loadSchema, startServer } from "../server.mjs";
-import { applyEdits, describeFields, serialize, validateConfig } from "../config-io.mjs";
+import { createMailbox } from "../services/mailbox.mjs";
+import { catalogSource, catalogSources } from "../shared/catalog-sources.mjs";
+import { createBinding } from "../server/binding.mjs";
+import { createStore, loadSchema, startServer } from "../server/server.mjs";
+import { applyEdits, describeFields, serialize, validateConfig } from "../server/config-io.mjs";
 
 const schema = await loadSchema();
 const example = JSON.parse(await fs.readFile(new URL("../../../configuration/config.example.json", import.meta.url), "utf8"));

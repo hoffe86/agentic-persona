@@ -1,12 +1,12 @@
 // Daily Briefing config canvas: optional editor for one bound DATA config.json.
-// Wiring only; file rules live in config-io.mjs and HTTP rules in server.mjs.
+// Wiring only; file rules live in server/config-io.mjs and HTTP rules in server/server.mjs.
 // The canvas never starts a briefing, agenda, podcast, To Do or Teams operation.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
 import manifest from "./extension.json" with { type: "json" };
-import { ConfigError, resolveOpenConfigPath } from "./config-io.mjs";
-import { createStore, loadSchema, startServer } from "./server.mjs";
+import { ConfigError, resolveOpenConfigPath } from "./server/config-io.mjs";
+import { createStore, loadSchema, startServer } from "./server/server.mjs";
 
 const pluginRoot = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const [declaration] = manifest.canvases;

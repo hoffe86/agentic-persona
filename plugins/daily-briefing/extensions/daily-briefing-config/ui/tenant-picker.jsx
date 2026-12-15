@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import { Button, Input, Spinner } from "@fluentui/react-components";
 import { Icon, ItemBrowser, Modal } from "./picker-controls.jsx";
 
@@ -7,33 +7,11 @@ export const tenantLabel = tenant => `${tenant.name} - ${tenant.id}`;
 export function TenantPicker({ m, id, value, onSelect }) {
     const name = `tenant-${id}`;
     const [query, setQuery] = useState("");
-    const [selected, setSelected] = useState("");
-    const [tenants, setTenants] = useState(null);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState("");
-    const [notice, setNotice] = useState("");
-    const request = useRef(0);
+    const { list: tenants, loading, error, notice, selected } = m.tenant;
     const open = m.dialog === name;
     const current = String(value ?? "").toLowerCase();
-    async function load() {
-        const ticket = ++request.current;
-        setLoading(true); setError(""); setNotice(""); setTenants(null); setSelected("");
-        try {
-            const result = await m.call("POST", "/api/tenants/list", m.revisions());
-            if (ticket !== request.current) return;
-            setTenants(result.tenants);
-            setNotice(result.skipped ? `${result.skipped} connection(s) returned no tenant metadata.` : "");
-            if (result.tenants.some(tenant => tenant.id === current)) setSelected(current);
-        } catch (failure) {
-            if (ticket === request.current) setError(`${failure.message} No automatic retry was made.`);
-        } finally { if (ticket === request.current) setLoading(false); }
-    }
-    function close() {
-        if (loading) m.call("POST", "/api/tenants/cancel", m.revisions()).catch(() => {});
-        request.current++;
-        setLoading(false);
-        m.close();
-    }
+    const load = () => m.loadTenants(current);
+    const close = m.closeTenants;
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
     const matches = (tenants ?? []).filter(tenant => terms.every(term => tenantLabel(tenant).toLowerCase().includes(term)));
     return <>
@@ -64,7 +42,7 @@ export function TenantPicker({ m, id, value, onSelect }) {
                 {loading && <Spinner label="Loading tenants" />}
                 {tenants && (matches.length ? <ItemBrowser id={`${name}-results`} label="Tenants" layout="list" selectionMode="single" icon="tenant"
                     collection={{ loaded: true, complete: true, items: matches.map(tenant => ({ handle: tenant.id, name: tenantLabel(tenant) })) }}
-                    selected={selected ? [selected] : []} onSelect={item => setSelected(item.handle)} />
+                    selected={selected ? [selected] : []} onSelect={item => m.selectTenant(item.handle)} />
                     : <p className="muted" role="status">No matching tenants.</p>)}
                 {notice && <p className="muted" role="status">{notice}</p>}
             </section>

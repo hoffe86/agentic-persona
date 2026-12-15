@@ -23,9 +23,18 @@ const assets = new Map([
     ["/monaco-json-worker.js", ["assets/monaco-json-worker.js", "text/javascript; charset=utf-8"]],
 ]);
 
+// POST /api/[area/]action allowlist -> binding method.
+const routes = {
+    "": { handler: "mutate", actions: ["edit", "discard", "preview", "save"] },
+    mailbox: { handler: "mailboxAction", actions: ["open", "connections", "connect", "browse", "more", "cancel"] },
+    tenants: { handler: "tenantAction", actions: ["list", "cancel"] },
+    folders: { handler: "action", actions: ["validate-local", "use-local", "connections", "roots", "children", "select",
+        "confirm", "refresh", "local-links", "cancel", "cancel-online"] },
+};
+
 // The configuration schema has one source at the plugin root; the extension loads in place.
 export async function loadSchema() {
-    return JSON.parse(await fs.readFile(new URL("../../configuration/config.schema.json", import.meta.url), "utf8"));
+    return JSON.parse(await fs.readFile(new URL("../../../configuration/config.schema.json", import.meta.url), "utf8"));
 }
 
 // Drafts live only in this process's memory: private config content is never
@@ -145,7 +154,7 @@ export async function startServer(store, options) {
     const binding = createBinding(store, options);
     const token = randomBytes(32).toString("hex");
     const cached = new Map(await Promise.all([...assets].map(async ([route, [name, type]]) =>
-        [route, { data: await fs.readFile(new URL(`./${name}`, import.meta.url)), type }])));
+        [route, { data: await fs.readFile(new URL(`../${name}`, import.meta.url)), type }])));
     let origin;
     const server = createServer(async (req, res) => {
         res.setHeader("Cache-Control", "no-store");
@@ -169,25 +178,13 @@ export async function startServer(store, options) {
             }
             if (req.headers.authorization !== `Bearer ${token}`)
                 throw new ConfigError("unauthorized", "Reopen the canvas to obtain access.", 401);
-            if (req.method === "GET" && url.pathname === "/api/state") json(200, binding.snapshot());
-            else if (req.method === "POST" && /^\/api\/(edit|discard|preview|save)$/.test(url.pathname)) {
-                if (!/^application\/json(;|$)/.test(req.headers["content-type"] ?? ""))
-                    throw new ConfigError("invalid_content_type", "Expected application/json.", 415);
-                const input = await readBody(req);
-                json(200, await binding.mutate(url.pathname.slice(5), input));
-            } else if (req.method === "POST" && /^\/api\/mailbox\/(open|connections|connect|browse|more|cancel)$/.test(url.pathname)) {
-                if (!/^application\/json(;|$)/.test(req.headers["content-type"] ?? ""))
-                    throw new ConfigError("invalid_content_type", "Expected application/json.", 415);
-                json(200, await binding.mailboxAction(url.pathname.slice(13), await readBody(req)));
-            } else if (req.method === "POST" && /^\/api\/tenants\/(list|cancel)$/.test(url.pathname)) {
-                if (!/^application\/json(;|$)/.test(req.headers["content-type"] ?? ""))
-                    throw new ConfigError("invalid_content_type", "Expected application/json.", 415);
-                json(200, await binding.tenantAction(url.pathname.slice(13), await readBody(req)));
-            } else if (req.method === "POST" && /^\/api\/folders\/(validate-local|use-local|connections|roots|children|select|confirm|refresh|local-links|cancel|cancel-online)$/.test(url.pathname)) {
-                if (!/^application\/json(;|$)/.test(req.headers["content-type"] ?? ""))
-                    throw new ConfigError("invalid_content_type", "Expected application/json.", 415);
-                json(200, await binding.action(url.pathname.slice(13), await readBody(req)));
-            } else throw new ConfigError("not_found", "Route not found.", 404);
+            if (req.method === "GET" && url.pathname === "/api/state") return json(200, binding.snapshot());
+            const [, area, action] = url.pathname.match(/^\/api\/(?:(\w+)\/)?([\w-]+)$/) ?? [];
+            const route = req.method === "POST" && Object.hasOwn(routes, area ?? "") ? routes[area ?? ""] : undefined;
+            if (!route?.actions.includes(action)) throw new ConfigError("not_found", "Route not found.", 404);
+            if (!/^application\/json(;|$)/.test(req.headers["content-type"] ?? ""))
+                throw new ConfigError("invalid_content_type", "Expected application/json.", 415);
+            json(200, await binding[route.handler](action, await readBody(req)));
         } catch (error) {
             json(error instanceof ConfigError ? error.status : 500, {
                 error: error instanceof ConfigError ? error.code : "unexpected",

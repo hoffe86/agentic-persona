@@ -4,9 +4,9 @@ import { domAssert as assert } from "./ui-harness.mjs";
 import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createStore, loadSchema, startServer } from "../server.mjs";
-import { serialize } from "../config-io.mjs";
-import { listTenants } from "../tenants.mjs";
+import { createStore, loadSchema, startServer } from "../server/server.mjs";
+import { serialize } from "../server/config-io.mjs";
+import { listTenants } from "../services/tenants.mjs";
 import { canvasUi, fieldControl, approveSave } from "./ui-harness.mjs";
 
 const schema = await loadSchema();

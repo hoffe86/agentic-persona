@@ -8,9 +8,9 @@ import { canvasUi, fieldControl, approveSave, toolbarAction } from "./ui-harness
 import {
     applyEdits, describeFields, diffLines, readConfig, resolveConfigPath, resolveOpenConfigPath,
     saveConfig, serialize, unknownPointers, validateConfig,
-} from "../config-io.mjs";
-import { createStore, loadSchema, startServer } from "../server.mjs";
-import { readHostTheme } from "../theme.mjs";
+} from "../server/config-io.mjs";
+import { createStore, loadSchema, startServer } from "../server/server.mjs";
+import { readHostTheme } from "../ui/theme.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const extensionDir = path.resolve(here, "..");
@@ -282,6 +282,8 @@ test("server enforces token, origin, content type and security headers", async (
     assert.equal((await api("/api/edit", { method: "POST", headers: { "Content-Type": "text/plain" }, body: {} })).status, 415);
     assert.equal((await api("/api/state")).status, 200);
     assert.equal((await api("/config.json")).status, 404);
+    assert.equal((await api("/api/constructor/x", { method: "POST", body: {} })).status, 404);
+    assert.equal((await api("/api/tenants/drop", { method: "POST", body: {} })).status, 404);
 });
 
 test("server save requires a fresh reviewed preview and validation", async (t) => {
@@ -411,7 +413,7 @@ test("local Monaco assets and workers keep the same-origin security boundary", a
     const notices = await fs.readFile(path.join(extensionDir, "assets", "THIRD-PARTY-NOTICES.txt"), "utf8");
     assert.match(notices, /monaco-editor 0\.58\.0/);
     assert.match(notices, /ThirdPartyNotices/);
-    const editor = await fs.readFile(path.join(extensionDir, "monaco.mjs"), "utf8");
+    const editor = await fs.readFile(path.join(extensionDir, "ui", "monaco.mjs"), "utf8");
     assert.match(editor, /enableSchemaRequest: false/);
     await Promise.all(responses.map(response => response.arrayBuffer()));
 });
@@ -1697,9 +1699,9 @@ test("stale Save approval cannot overwrite a shared edit and is cleared on recov
 test("Fluent layout ships local assets, scoped portal styling and host themes without browser storage", async () => {
     const html = await fs.readFile(path.join(extensionDir, "index.html"), "utf8");
     const css = await fs.readFile(path.join(extensionDir, "style.css"), "utf8");
-    const app = await fs.readFile(path.join(extensionDir, "app.jsx"), "utf8");
-    const pickers = await fs.readFile(path.join(extensionDir, "picker-controls.jsx"), "utf8");
-    const theme = await fs.readFile(path.join(extensionDir, "theme.mjs"), "utf8");
+    const app = await fs.readFile(path.join(extensionDir, "ui", "app.jsx"), "utf8");
+    const pickers = await fs.readFile(path.join(extensionDir, "ui", "picker-controls.jsx"), "utf8");
+    const theme = await fs.readFile(path.join(extensionDir, "ui", "theme.mjs"), "utf8");
     const bundle = await fs.readFile(path.join(extensionDir, "assets", "app.js"), "utf8");
     assert.match(html, /id="root"/);
     assert.match(html, /src="\/app.js"/);

@@ -4,10 +4,10 @@ import { domAssert as assert } from "./ui-harness.mjs";
 import * as fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createStore, loadSchema, startServer } from "../server.mjs";
-import { createBinding } from "../binding.mjs";
-import { createMailbox } from "../mailbox.mjs";
-import { serialize } from "../config-io.mjs";
+import { createStore, loadSchema, startServer } from "../server/server.mjs";
+import { createBinding } from "../server/binding.mjs";
+import { createMailbox } from "../services/mailbox.mjs";
+import { serialize } from "../server/config-io.mjs";
 import { canvasUi, fieldControl, approveSave } from "./ui-harness.mjs";
 
 const schema = await loadSchema();

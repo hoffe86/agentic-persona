@@ -10,9 +10,9 @@ const common = {
 };
 const results = await Promise.all([build({
     ...common,
-    absWorkingDir: directory, entryPoints: ["app.jsx"], outfile: "assets/app.js",
+    absWorkingDir: directory, entryPoints: ["ui/app.jsx"], outfile: "assets/app.js",
 }), build({
-    ...common, entryPoints: ["monaco.mjs"], outfile: "assets/monaco.js",
+    ...common, entryPoints: ["ui/monaco.mjs"], outfile: "assets/monaco.js",
     format: "iife", globalName: "BriefingMonaco", loader: { ".ttf": "file" }, assetNames: "[name]",
     // Escape template newlines without trimming significant literal whitespace.
     supported: { "template-literal": false },

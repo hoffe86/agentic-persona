@@ -1,24 +1,13 @@
 // Read-only tenant discovery on connections that advertise organization metadata.
-import { ConfigError } from "./config-io.mjs";
+import { ConfigError } from "../server/config-io.mjs";
+import { isObject as object, mcpApi, validServers, isWorkIqConnection, hasFetchTool, hasSearchPaths } from "./workiq.mjs";
 
-const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const maxBytes = 1024 * 1024;
 const maxConnections = 20;
 const organization = "/organization";
 
 const fail = (code, message) => { throw new ConfigError(code, message, 422); };
-
-const isMicrosoftConnection = s => s.enabled && s.live?.status === "connected" &&
-    /work\s*iq|microsoft\s*365/iu.test(`${s.name} ${s.displayName ?? ""} ${s.sourcePlugin ?? ""}`);
-
-const hasTenantTools = tools => {
-    const schema = name => Array.isArray(tools) ? tools.find(t => object(t) && t.name === name)?.inputSchema : undefined;
-    const fetch = schema("fetch");
-    return fetch?.properties?.entityUrls?.type === "array" && fetch.properties.entityUrls.items?.type === "string" &&
-        Array.isArray(fetch.required) && fetch.required.includes("entityUrls") &&
-        schema("search_paths")?.properties?.query?.type === "string";
-};
 
 function metadata(response) {
     if (!object(response) || response.isError) return null;
@@ -39,18 +28,15 @@ function organizations(data) {
 }
 
 export async function listTenants(session, check) {
-    const mcp = session?.rpc?.mcp;
-    if (!mcp || !["listConfigured", "listTools", "callTool"].every(key => typeof mcp[key] === "function"))
-        fail("sdk_unavailable", "This host does not support session MCP metadata. Enter the tenant ID manually.");
+    const mcp = mcpApi(session);
+    if (!mcp) fail("sdk_unavailable", "This host does not support session MCP metadata. Enter the tenant ID manually.");
     check();
     let configured;
     try { configured = await mcp.listConfigured(); }
     catch { fail("catalog_failed", "Configured connections are unavailable. Enter the tenant ID manually."); }
     check();
-    if (!Array.isArray(configured?.servers) || configured.servers.length > 200 ||
-        configured.servers.some(s => !object(s) || typeof s.name !== "string" || typeof s.enabled !== "boolean"))
-        fail("catalog_invalid", "Connection metadata is invalid. Enter the tenant ID manually.");
-    const servers = configured.servers.filter(isMicrosoftConnection);
+    if (!validServers(configured)) fail("catalog_invalid", "Connection metadata is invalid. Enter the tenant ID manually.");
+    const servers = configured.servers.filter(isWorkIqConnection);
     if (!servers.length) fail("connection_unavailable", "No connected WorkIQ / Microsoft 365 connection. Enter the tenant ID manually.");
     const tenants = new Map();
     let unsupported = 0;
@@ -60,7 +46,7 @@ export async function listTenants(session, check) {
         try {
             const tools = await mcp.listTools({ serverName: server.name });
             check();
-            if (!hasTenantTools(tools?.tools)) { unsupported++; continue; }
+            if (!hasFetchTool(tools?.tools) || !hasSearchPaths(tools?.tools)) { unsupported++; continue; }
             const catalog = metadata(await mcp.callTool({ serverName: server.name, toolName: "search_paths",
                 arguments: { query: organization } }));
             check();

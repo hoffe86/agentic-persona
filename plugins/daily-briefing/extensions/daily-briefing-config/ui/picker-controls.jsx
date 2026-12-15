@@ -112,6 +112,7 @@ export function ItemBrowser({ id, label, layout = "tree", selectionMode = "multi
     const checked = new Set(selected);
     const open = new Set(expanded);
     const index = new Map();
+    const loading = handle => loadingHandle != null && loadingHandle === handle;
     const itemIcon = (item, isOpen) => <Icon name={item.expandable ? isOpen ? "folder-open" : "folder" : icon} />;
     function rows(group) {
         return group?.items.map(item => {
@@ -126,7 +127,7 @@ export function ItemBrowser({ id, label, layout = "tree", selectionMode = "multi
                     {rows(children)}
                     {(!children?.loaded || !children.items.length || children.more || children.notice) &&
                         <TreeItem itemType="leaf" value={`status-${item.handle}`}><TreeItemLayout selector={null}>
-                            <CollectionStatus collection={children} loading={loadingHandle != null && loadingHandle === item.handle} disabled={disabled} onMore={onMore} />
+                            <CollectionStatus collection={children} loading={loading(item.handle)} disabled={disabled} onMore={onMore} />
                         </TreeItemLayout></TreeItem>}
                 </Tree>}
             </TreeItem>;
@@ -145,7 +146,7 @@ export function ItemBrowser({ id, label, layout = "tree", selectionMode = "multi
                 const item = collection.items.find(entry => entry.handle === data.value);
                 if (item) onSelect(item);
             }}>{items}</RadioGroup> : items}
-            <CollectionStatus collection={collection} loading={loadingHandle != null && loadingHandle === collection.handle} disabled={disabled} onMore={onMore} />
+            <CollectionStatus collection={collection} loading={loading(collection.handle)} disabled={disabled} onMore={onMore} />
         </div>;
     }
     return <div id={id} data-metadata-browser>
@@ -154,6 +155,6 @@ export function ItemBrowser({ id, label, layout = "tree", selectionMode = "multi
             onCheckedChange={(_, data) => { const item = index.get(data.value); if (item) onSelect(item); }}>
             {rows(collection)}
         </Tree>
-        <CollectionStatus collection={collection} loading={loadingHandle != null && loadingHandle === collection.handle} disabled={disabled} onMore={onMore} />
+        <CollectionStatus collection={collection} loading={loading(collection.handle)} disabled={disabled} onMore={onMore} />
     </div>;
 }

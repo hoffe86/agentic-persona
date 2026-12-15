@@ -1,6 +1,6 @@
 // Session-only UI state. The server remains the authority for revisions,
 // metadata handles, validation and writes. Mutations are never retried.
-import { catalogSource } from "./catalog-sources.mjs";
+import { catalogSource } from "../shared/catalog-sources.mjs";
 
 export function createModel(fetcher, token) {
     let revision = 0;
@@ -381,6 +381,26 @@ export function createModel(fetcher, token) {
     };
     m.refreshFolder = () => m.connectOnline(m.connectionHandle);
     m.localLinks = () => m.run(async () => { await m.folderAction("local-links"); m.clearBrowser(); });
+    // Tenant lookup is metadata only; a ticket drops responses from superseded loads.
+    m.tenant = { ticket: 0, list: null, loading: false, error: "", notice: "", selected: "" };
+    m.loadTenants = async current => {
+        const t = m.tenant, ticket = ++t.ticket;
+        Object.assign(t, { loading: true, error: "", notice: "", list: null, selected: "" }); m.emit();
+        try {
+            const result = await m.call("POST", "/api/tenants/list", m.revisions());
+            if (ticket !== t.ticket) return;
+            t.list = result.tenants;
+            t.notice = result.skipped ? `${result.skipped} connection(s) returned no tenant metadata.` : "";
+            if (result.tenants.some(tenant => tenant.id === current)) t.selected = current;
+        } catch (error) {
+            if (ticket === t.ticket) t.error = `${error.message} No automatic retry was made.`;
+        } finally { if (ticket === t.ticket) { t.loading = false; m.emit(); } }
+    };
+    m.selectTenant = id => { m.tenant.selected = id; m.emit(); };
+    m.closeTenants = () => {
+        if (m.tenant.loading) m.call("POST", "/api/tenants/cancel", m.revisions()).catch(() => {});
+        m.tenant.ticket++; m.tenant.loading = false; m.close();
+    };
     m.start = () => m.run(async () => {
         m.apply(await m.call("GET", "/api/state")); m.localText = m.state.dataDirectory ?? "";
     });

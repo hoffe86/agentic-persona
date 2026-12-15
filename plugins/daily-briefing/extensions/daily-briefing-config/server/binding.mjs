@@ -1,9 +1,9 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { ConfigError, resolveConfigPath, localDataConfigPath } from "./config-io.mjs";
-import { createOneDrive } from "./onedrive.mjs";
-import { createMailbox } from "./mailbox.mjs";
-import { listTenants } from "./tenants.mjs";
+import { createOneDrive } from "../services/onedrive.mjs";
+import { createMailbox } from "../services/mailbox.mjs";
+import { listTenants } from "../services/tenants.mjs";
 
 // One external operation per canonical config path (from resolveConfigPath),
 // independent of panel/store-cache lifetime. Keep cancelled/timed-out calls

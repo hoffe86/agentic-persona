@@ -1,11 +1,11 @@
 // Ephemeral, read-only resource catalog. Request paths and continuation URLs
 // never come from the canvas. No messages, tasks or rule actions are fetched.
 import { randomUUID } from "node:crypto";
-import { ConfigError } from "./config-io.mjs";
-import { catalogSources } from "./catalog-sources.mjs";
+import { ConfigError } from "../server/config-io.mjs";
+import { catalogSources } from "../shared/catalog-sources.mjs";
+import { isObject as object, mcpApi, validServers, isWorkIqConnection, hasFetchTool } from "./workiq.mjs";
 
 const fields = new Set(Object.keys(catalogSources));
-const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const id = value => typeof value === "string" && value.length > 0 && value.length <= 2048;
 const folderProjection = "id,displayName,parentFolderId,childFolderCount";
 const ruleProjection = "id,displayName,isEnabled";
@@ -76,9 +76,8 @@ export function createMailbox(session) {
         current = undefined;
     }
     function api() {
-        const mcp = session?.rpc?.mcp;
-        if (!mcp || !["listConfigured", "listTools", "callTool"].every(key => typeof mcp[key] === "function"))
-            fail("sdk_unavailable", "This host does not support session MCP metadata. Use manual editing.");
+        const mcp = mcpApi(session);
+        if (!mcp) fail("sdk_unavailable", "This host does not support session MCP metadata. Use manual editing.");
         return mcp;
     }
     function generation(handle) {
@@ -196,11 +195,9 @@ export function createMailbox(session) {
                 fail("catalog_failed", "Configured connections are unavailable. Use manual editing.");
             }
             check();
-            if (!Array.isArray(result?.servers) || result.servers.length > 200 ||
-                result.servers.some(s => !object(s) || typeof s.name !== "string" || typeof s.enabled !== "boolean")) fail();
+            if (!validServers(result)) fail();
             g.connections.clear();
-            const connections = result.servers.filter(s => s.enabled && s.live?.status === "connected" &&
-                /work\s*iq|microsoft\s*365/iu.test(`${s.name} ${s.displayName ?? ""} ${s.sourcePlugin ?? ""}`)).map(s => {
+            const connections = result.servers.filter(isWorkIqConnection).map(s => {
                 const handle = randomUUID();
                 g.connections.set(handle, s.name);
                 return { handle, name: typeof s.displayName === "string" ? s.displayName : s.name };
@@ -221,11 +218,7 @@ export function createMailbox(session) {
             catch { fail("catalog_failed", "Selected connection is unavailable. Use manual editing."); }
             check();
             if (!Array.isArray(result?.tools) || result.tools.some(t => !object(t) || typeof t.name !== "string")) fail();
-            const fetch = result.tools.find(t => t.name === "fetch");
-            if (fetch?.inputSchema?.properties?.entityUrls?.type !== "array" ||
-                fetch.inputSchema.properties.entityUrls.items?.type !== "string" ||
-                !Array.isArray(fetch.inputSchema.required) || !fetch.inputSchema.required.includes("entityUrls"))
-                fail("metadata_unavailable", "Selected connection does not expose a supported fetch tool. Use manual editing.");
+            if (!hasFetchTool(result.tools)) fail("metadata_unavailable", "Selected connection does not expose a supported fetch tool. Use manual editing.");
             g.connection = connection;
             g.handle = randomUUID();
             g.root = collection(g);
