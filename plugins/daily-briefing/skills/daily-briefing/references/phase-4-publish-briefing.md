@@ -6,13 +6,36 @@ Goal: write the Markdown report and its German podcast, save the run memory, and
 
 Read `current-run.json`, the run files that exist (`01-collect.json`, `02-classify.json`, `03-persist.json`), the state file of the run mode (if it exists), `config.json`, and `briefing-template.md` in RULES.
 
-If `current-run.json` is missing or is not from today, phase 1 did not run. Write a failure briefing for today in `Briefings/` and output the failure summary (section 5).
+Require the existing configured DATA directory. Never create or move DATA,
+choose another root, or configure sync.
+
+Use the current run's `run_id` (`YYYY-MM-DD` or `YYYY-MM-DD-HHmmss`).
+If `current-run.json` is missing or stale, phase 1 did not run: choose a fresh
+valid run ID for today's failure report only; do not reuse an older run's
+private records. An invalid current run ID blocks publication.
+
+Before creating the report or transcript, invoke the bundled local helper:
+
+```powershell
+& (Join-Path $SKILL "scripts/prepare-publication.ps1") -DataPath $DATA -RunId $runId
+```
+
+It creates missing `DATA/Briefings` and `DATA/Briefings/<run_id>` and reuses
+existing directories. It rejects invalid IDs, traversal, and symlinks/junctions
+in the path or its ancestors. Supply the actual absolute DATA path, not a
+redirected alias, on Windows or macOS. On any failure stop publication and
+report it explicitly; do not claim a report or link exists. Preserve phase 3
+outcomes and perform only safe state/lock cleanup. Local folder creation never
+proves OneDrive sync or online access.
+On Windows, the helper allows Cloud Files placeholder tags using local Python
+metadata inspection; it rejects other reparse tags. It does not fetch files
+or contact OneDrive.
 
 ## 2. Briefing
 
 1. Render the briefing with `briefing-template.md`, the `briefing` model in `02-classify.json` and the results in `03-persist.json`. Show a task as created only when its outcome in `03-persist.json` is `created` or `created_after_uncertain`. Show `failed`, `blocked`, `deferred`, `uncertain` and `needs_review` items in "Run health". An unconfirmed browser save is never "filed".
 2. If phase 1 or 2 is `blocked`, render the failure version of the template: what failed, the error, and what the next run will do. If only phase 3 is `blocked`, render the normal briefing and put the phase 3 error at the top of "TL;DR".
-3. File name: `Briefings/<YYYY-MM-DD>.md`. In `dry_run`: `Briefings/<YYYY-MM-DD>.dry-run.md`. If the file exists, add `-<HHmm>` before `.md`. If that also exists, use `-<HHmmss>-<n>` with the first free positive number. Make it with the create tool. Never replace a previous run's briefing or podcast sidecars.
+3. File name: `Briefings/<run_id>/<YYYY-MM-DD>.md`. In `dry_run`: `Briefings/<run_id>/<YYYY-MM-DD>.dry-run.md`. If the file or any matching podcast sidecar exists, add `-<HHmm>` before `.md`. If that stem also exists, use `-<HHmmss>-<n>` with the first free positive number. Check report and all sidecars before choosing the stem. Make it with the create tool. Never replace a previous run's briefing or podcast sidecars. Keep private records in `runs/<run_id>/`, not in the publication folder.
 4. Show each open decision with its checkbox lines and markers (see "Decisions" in the shared rules).
 5. In "Run health", show unresolved To Do evidence names and their `missing` or
    `ambiguous` diagnostics from collection/preflight. The LLM may suggest a likely
@@ -130,7 +153,7 @@ a `Teams:` line only when `config.delivery.teams.enabled` is `true`.
 
 ```
 Daily Briefing <Ddd DD Mon> — <dl> deadlines · <d> decisions waiting[ · DRY RUN][ · PARTIAL]
-Report: <config.onedrive_web_folder>/Briefings/<file name>
+Report: <config.onedrive_web_folder>/Briefings/<run_id>/<file name>
 To Do: <To Do outcome>
 Podcast: <podcast outcome>
 [Teams: <Teams delivery outcome>]
@@ -156,6 +179,9 @@ Add `PARTIAL` when a phase result is `partial`, when the To Do line reports
 delivery is `blocked`, `failed` or `uncertain`. A `dry_run` or `disabled`
 podcast or Teams delivery and a dry-run To Do line are not partial.
 
+`onedrive_web_folder` is the verified HTTPS base corresponding to DATA, not
+its `Briefings` subfolder. Append `/Briefings/<run_id>/<file name>` for both
+report and MP3. Local existence alone does not prove sync or access.
 Use the same OneDrive base for the report and the MP3; do not upload or share a
 file. If a verified web folder is not configured, use local file links in the
 host's final response instead. Only the opt-in plugin delivery of step 2b

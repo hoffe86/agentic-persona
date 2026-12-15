@@ -339,11 +339,11 @@ class ValidatorCliTests(unittest.TestCase):
 
 
 class DeliveryRecordTests(unittest.TestCase):
-    WEB = "https://contoso-my.sharepoint.com/personal/synthetic/Documents/Briefings"
+    WEB = "https://contoso-my.sharepoint.com/personal/synthetic/Documents/DailyBriefing"
 
     def summary(self, **overrides):
-        value = {"headline": "Daily Briefing 2026-12-08", "report_url": f"{self.WEB}/2026-12-08.md",
-                 "podcast_url": f"{self.WEB}/2026-12-08.podcast.mp3", "podcast_status": "ready",
+        value = {"headline": "Daily Briefing 2026-12-08", "report_url": f"{self.WEB}/Briefings/2026-12-08/2026-12-08.md",
+                 "podcast_url": f"{self.WEB}/Briefings/2026-12-08/2026-12-08.podcast.mp3", "podcast_status": "ready",
                  "todo": "2 filed"}
         value.update(overrides)
         return value
@@ -353,7 +353,7 @@ class DeliveryRecordTests(unittest.TestCase):
         self.assertEqual(built["status"], "pending")
         self.assertRegex(built["intent_hash"], r"^[0-9a-f]{64}$")
         self.assertLessEqual(len(built["message"]), delivery_record.MAX_CHARS)
-        self.assertEqual(built["links"]["podcast"], f"{self.WEB}/2026-12-08.podcast.mp3")
+        self.assertEqual(built["links"]["podcast"], f"{self.WEB}/Briefings/2026-12-08/2026-12-08.podcast.mp3")
 
     def test_local_or_foreign_links_block_or_drop(self):
         for report in (r"D:\Data\Briefings\2026-12-08.md", "file:///d:/x.md", "https://elsewhere.example/x.md"):

@@ -41,9 +41,12 @@ host relay. No extra host binding is required to enable this opt-in path.
 1. Only web links are allowed. A local path (`C:\…`, `file:`, `\\server`)
    never goes into the message.
 2. Verify each link with a connected file-metadata read in the same tenant:
-   the item exists at the expected DATA-relative path under the synced folder
+   the item exists at the expected DATA-relative path
+   `Briefings/<run_id>/<file name>` under the synced DATA folder
    and returns a `webUrl` that starts with `config.onedrive_web_folder`. Use the
-   returned `webUrl`.
+   returned `webUrl`. The configured HTTPS base corresponds to DATA; append
+   `/Briefings/<run_id>/<file name>` when forming candidate output links.
+   Local folder or file existence is not evidence of sync or access.
 3. The report link is required. The podcast link is added only when
    `04-podcast.json` is `ready`, `config.delivery.teams.include_podcast_link`
    is not `false`, and the MP3's link verifies the same way. An unverified

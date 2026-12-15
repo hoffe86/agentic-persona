@@ -48,7 +48,7 @@ Three equivalent ways exist to maintain the file; none runs a briefing:
 
 ## Reading the option tables
 
-There are **36 supported leaf settings** below. Parent objects `scan`, `todo`,
+There are **38 supported leaf settings** below. Parent objects `scan`, `todo`,
 `scope`, `mail`, `teams`, `decisions` and `retention` group the required fields;
 `org_radar`, `podcast` and `delivery` are optional, and `podcast.speech` is
 required only for real synthesis.
@@ -76,9 +76,50 @@ defaults.
 | `mode` | String: `dry_run` or `persist` | Yes | Selects state and write behavior. No default. Phase 1 copies it to `current-run.json`. The podcast wrapper rejects an invalid or missing mode as a failed podcast outcome. |
 | `microsoft_tenant_id` | String identifying the user's Microsoft tenant, normally a GUID | Yes | Explicit source filter where tenant metadata is available, including the Teams delivery chat URL check. No default. Not authentication proof; the user chooses and maintains the correct WorkIQ connection. Missing connection tenant metadata does not block collection, agenda or To Do account matching. No configurable customer-tenant exception. |
 | `timezone` | String naming the local timezone understood by the runner/host | Yes | Used for absolute local dates, times and briefing rendering; copied into the run metadata. No default, accepted timezone identifier list or conversion implementation is specified. Check the identifier on the selected host rather than assume Windows and IANA IDs are interchangeable. |
-| `onedrive_web_folder` | String: verified web URL of the folder corresponding to DATA | No | Phase 4 appends `/Briefings/<file name>` for report and MP3 links. If a verified web folder is not configured, it uses local file links. No URL default, discovery or upload. Omit when unavailable; empty/null handling and URL normalization are unspecified. |
+| `onedrive_web_folder` | String: absolute HTTPS URL with host and no embedded credentials | No | Phase 4 appends `/Briefings/<run_id>/<file name>` for report and MP3 links. Canvas fetches the canonical folder `webUrl` after explicit pairing; it is read-only there. Legacy URL-only settings remain valid but are not newly verified. Omit for local links. No upload or URL synthesis. |
+| `onedrive_folder.drive_id` | Nonempty string | Required only when `onedrive_folder` is set | Stable drive identity from accepted folder metadata. Enables explicit refresh in Canvas; not a host binding or authentication setting. |
+| `onedrive_folder.item_id` | Nonempty string | Required only when `onedrive_folder` is set | Stable folder identity from accepted metadata. Both IDs require `onedrive_web_folder`. The example IDs are synthetic; use pairing to get real IDs. |
+
+### Select DATA and pair an online folder in Canvas
+
+1. Enter an absolute **local DATA directory**, then **Validate** and **Use**.
+   The existing directory must pass the same private config path checks as
+   opening the canvas. Windows and macOS use the host's native path APIs.
+   There is no native directory picker in the SDK.
+2. With unsaved edits, use the normal **Preview diff** and **Save** before
+   **Use**, or choose **Discard unsaved changes and use**. **Cancel** keeps
+   the old binding and its draft. Changing DATA loads that directory's own
+   `config.json` and state context; it never copies or moves the old files,
+   changes a scheduled caller or configures OneDrive sync.
+3. Choose an existing connected **Microsoft 365 / WorkIQ connection** on this
+   host. Select it explicitly, even when only one is listed. Browse its online
+   OneDrive folders with **Open**, then **Select** the folder corresponding
+   to local DATA.
+4. Check **I confirm these folders correspond.**, then accept pairing in the
+   draft. Canvas re-fetches the folder metadata and sets its canonical URL
+   and IDs read-only. This is your correspondence confirmation, not proof of
+   sync or access. No local absolute path or file content is sent to WorkIQ.
+5. **Preview diff** and **Save** normally. Nothing is auto-saved. **Refresh**
+   uses the saved IDs with an explicitly chosen connection on this host.
+   A legacy URL alone cannot be refreshed. **Use local links** removes both
+   the URL and IDs in the draft; Preview and Save are still required.
+
+Each browse action requests at most 50 items, excludes files and reads no file
+content. WorkIQ does not support continuation with `$skip` or `$skiptoken`;
+Canvas labels a returned next page as an **incomplete list** and does not
+follow its URL. Missing SDK support, unavailable connections, permission errors
+and malformed responses stop the lookup visibly. Saved settings stay intact.
+Operations have a 60-second timeout, no retries and one active call chain per
+shared DATA store. Cancel, close, rebind or draft edits invalidate late results.
+An SDK call already in progress cannot be aborted through this experimental
+API; it holds the shared operation slot until it settles.
 
 Use the web URL of **DATA**, not the checkout or its `Briefings` subfolder.
+DATA must already exist at its configured absolute local path. Publication
+creates missing `Briefings/` and `Briefings/<run_id>/` directories beneath
+it, without moving DATA or configuring sync. Redirected ancestors
+(symlinks/junctions) are rejected; use the actual path on Windows and macOS.
+Local existence never proves OneDrive sync or online access.
 Use a base without a trailing slash as a recommendation: the prompt specifies
 literal suffix construction, not slash trimming or URL encoding. A web link
 works only if that private local DATA folder is already synced to the matching
@@ -333,7 +374,7 @@ The helper does not preflight RBAC, the custom domain or resource existence.
 | Setting | Requirement and behavior |
 |---|---|
 | `BRIEFING_VOICE` | Optional environment override. Missing/empty uses `de-DE-ConradNeural`. The model writes the SSML for this voice, and the SSML guardrail requires exactly this voice name and `^de-DE-[A-Za-z]+Neural$`. Names containing `Multilingual` also allow `lang`. Syntactic acceptance does not prove service availability. |
-| `BRIEFING_OUT_DIR` | Standalone podcast skill only. Without it, standalone output uses the user's `briefings` directory and a date subfolder. It does not relocate automation output from `DATA\Briefings`. |
+| `BRIEFING_OUT_DIR` | Standalone podcast skill only. Without it, standalone output uses the user's `briefings` directory and a date subfolder. It does not relocate automation output from `DATA/Briefings/<run_id>/`. |
 
 Automation calls `publish-podcast.ps1` once with DATA and the actual briefing
 path. The wrapper passes the three `podcast.speech` settings as `-TenantId`,
@@ -376,7 +417,7 @@ check does not verify the connection's tenant. Dry runs never send. See the
 | M365 reads and classification | Yes, within the same tenant/sensitivity boundaries | Yes |
 | To Do creation/correction/completion | No, including answered decisions | Only the permitted phase 3 operations |
 | State and previous-state backup | `dry-run-state.json`, `dry-run-state.prev.json` | `state.json`, `state.prev.json` |
-| Report | `Briefings\<date>.dry-run.md` | `Briefings\<date>.md` |
+| Report | `Briefings/<run_id>/<date>.dry-run.md` | `Briefings/<run_id>/<date>.md` |
 | Podcast | Eligible local transcript and SSML only; no Azure CLI or Speech call | MP3 only when all Speech prerequisites pass |
 
 Dry run is **not** a no-read, no-file or stateless mode. It is incremental,

@@ -6,6 +6,9 @@
     let state = null;
     let reviewedHash = null;
     let busy = false;
+    let localHandle;
+    let connectionHandle;
+    const revisions = () => ({ version: state.version, bindingRevision: state.bindingRevision, selectionRevision: state.selectionRevision });
 
     async function call(method, route, body) {
         const response = await fetch(route, {
@@ -52,9 +55,19 @@
         renderAll();
     }
 
+    async function mutate(action, extra = {}) {
+        try {
+            return await call("POST", `/api/${action}`, { ...revisions(), ...extra });
+        } catch (error) {
+            clearPreview();
+            apply(await call("GET", "/api/state"));
+            throw error;
+        }
+    }
+
     function edit(keys, op, value) {
         clearPreview();
-        return run(async () => apply(await call("POST", "/api/edit", { version: state.version, edits: [{ keys, op, value }] })));
+        return run(async () => apply(await mutate("edit", { edits: [{ keys, op, value }] })));
     }
 
     function defaultLabel(field) {
@@ -73,6 +86,7 @@
     }
 
     function control(field, id) {
+        if (field.readonly) return element("input", { id, type: "text", readOnly: true, value: field.value ?? "", disabled: !field.set });
         const disabled = !field.set;
         const value = field.set ? field.value : emptyValue(field);
         if (field.type === "boolean") {
@@ -135,7 +149,7 @@
             element("legend", {}, group),
             ...fields.map((field, index) => {
                 const id = `f-${group}-${index}`;
-                const toggle = element("input", { type: "checkbox", checked: field.set, disabled: field.required && field.set,
+                const toggle = element("input", { type: "checkbox", checked: field.set, disabled: field.readonly || (field.required && field.set),
                     title: field.set ? "Remove this setting so the default applies" : "Set this value explicitly" });
                 toggle.setAttribute("aria-label", `Set ${field.pointer}`);
                 toggle.addEventListener("change", () =>
@@ -173,6 +187,7 @@
 
     function renderAll() {
         $("file").textContent = state.file;
+        $("cloud-status").textContent = state.cloudStatus ?? "";
         if (state.parseError) {
             message("error", `${state.parseError} Repair the file in a text editor, then reload. The canvas will not overwrite it.`);
             $("fields").replaceChildren();
@@ -197,10 +212,10 @@
         discardArmed = false;
         $("reload").textContent = "Reload from disk";
         clearPreview();
-        run(async () => apply(await call("POST", "/api/discard", { version: state.version })));
+        return run(async () => apply(await mutate("discard")));
     });
     $("preview").addEventListener("click", () => run(async () => {
-        const result = await call("POST", "/api/preview", { version: state.version });
+        const result = await mutate("preview");
         apply(result);
         const lines = result.diff.filter((line) => line.kind !== "same");
         $("diff").hidden = false;
@@ -210,11 +225,109 @@
         reviewedHash = lines.length ? result.hash : null;
     }));
     $("save").addEventListener("click", () => run(async () => {
-        const saved = await call("POST", "/api/save", { version: state.version, reviewedHash });
+        const saved = await mutate("save", { reviewedHash });
         clearPreview();
         apply(saved);
         message("success", saved.backup ? `Saved. Previous file kept as ${saved.backup}.` : "Saved.");
     }));
 
-    run(async () => apply(await call("GET", "/api/state")));
+    async function folderAction(action, extra = {}) {
+        clearPreview();
+        try {
+            const result = await call("POST", `/api/folders/${action}`, { ...revisions(), ...extra });
+            apply(result);
+            return result;
+        } catch (error) {
+            apply(await call("GET", "/api/state"));
+            throw error;
+        }
+    }
+    function clearBrowser() {
+        $("online-folders").replaceChildren();
+        $("selected-folder").textContent = "";
+        $("correspond").checked = false;
+        $("confirm-pair").disabled = true;
+    }
+    function showFolders(result) {
+        $("online-folders").replaceChildren(
+            ...result.folders.map((folder) => {
+                const browse = element("button", { type: "button" }, "Open");
+                const choose = element("button", { type: "button" }, "Select");
+                browse.addEventListener("click", () => run(async () => showFolders(await folderAction("children", { handle: folder.handle }))));
+                choose.addEventListener("click", () => run(async () => {
+                    const selected = await folderAction("select", { handle: folder.handle });
+                    $("selected-folder").textContent = `${selected.selected.name} — ${selected.selected.webUrl}`;
+                    $("correspond").checked = false;
+                    $("confirm-pair").disabled = false;
+                }));
+                return element("p", {}, element("span", {}, folder.name), " ", browse, " ", choose);
+            }), ...(result.incomplete ? [element("p", { class: "message warning" }, result.notice)] : []));
+    }
+    $("validate-local").addEventListener("click", () => run(async () => {
+        const result = await folderAction("validate-local", { directory: $("data-directory").value });
+        localHandle = result.local.handle;
+        $("local-selection").textContent = `Validated: ${result.local.directory}`;
+        $("use-local").disabled = false;
+        $("discard-use-local").disabled = false;
+    }));
+    $("data-directory").addEventListener("input", () => {
+        localHandle = null;
+        $("use-local").disabled = true;
+        $("discard-use-local").disabled = true;
+    });
+    const useLocal = (dirtyChoice) => run(async () => {
+        await folderAction("use-local", { handle: localHandle, dirtyChoice });
+        localHandle = null;
+        connectionHandle = null;
+        clearBrowser();
+        $("connections").replaceChildren();
+        $("local-selection").textContent = "";
+        $("use-local").disabled = true;
+        $("discard-use-local").disabled = true;
+    });
+    $("use-local").addEventListener("click", () => useLocal());
+    $("discard-use-local").addEventListener("click", () => useLocal("discard"));
+    $("cancel-folders").addEventListener("click", async () => {
+        try {
+            await folderAction("cancel");
+            localHandle = null;
+            connectionHandle = null;
+            clearBrowser();
+            $("connections").replaceChildren();
+            $("use-local").disabled = true;
+            $("discard-use-local").disabled = true;
+            $("local-selection").textContent = "";
+        } catch (error) { message("error", error.message); }
+    });
+    $("find-connections").addEventListener("click", () => run(async () => {
+        clearBrowser();
+        connectionHandle = null;
+        const result = await folderAction("connections");
+        $("connections").replaceChildren(...result.connections.map((connection) => {
+            const button = element("button", { type: "button" }, connection.name);
+            button.addEventListener("click", () => run(async () => {
+                clearBrowser();
+                const roots = await folderAction("roots", { handle: connection.handle });
+                connectionHandle = connection.handle;
+                showFolders(roots);
+            }));
+            return button;
+        }));
+    }));
+    $("confirm-pair").addEventListener("click", () => run(async () => {
+        await folderAction("confirm", { correspond: $("correspond").checked === true });
+        clearBrowser();
+    }));
+    $("refresh-folder").addEventListener("click", () => run(async () => {
+        await folderAction("refresh", { handle: connectionHandle });
+        clearBrowser();
+    }));
+    $("local-links").addEventListener("click", () => run(async () => {
+        await folderAction("local-links");
+        clearBrowser();
+    }));
+    run(async () => {
+        apply(await call("GET", "/api/state"));
+        $("data-directory").value = state.dataDirectory ?? "";
+    });
 })();

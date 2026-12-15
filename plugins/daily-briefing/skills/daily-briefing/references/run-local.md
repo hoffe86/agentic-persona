@@ -16,7 +16,11 @@ session.
 1. Use the `daily-briefing` skill's harness-provided base directory as SKILL.
    Derive RULES as `SKILL\references`.
    Require explicit absolute DATA, the private local folder with `config.json`,
-   from the invocation. If a binding is missing,
+   from the invocation. DATA must already exist. Phase 4 creates only the
+   missing publication directories `Briefings/<run_id>/` under that root;
+   it does not configure OneDrive or prove sync. Use the actual absolute
+   path without symlink/junction ancestors on Windows or macOS.
+   If a binding is missing,
    stop with the missing prerequisite. Do not search other plugin copies,
    checkouts or user folders.
 2. Read `shared-rules.md` and `todo-browser.md` in RULES. Read `config.json`

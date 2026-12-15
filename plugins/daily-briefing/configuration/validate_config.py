@@ -13,6 +13,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 SCHEMA_PATH = Path(__file__).with_name("config.schema.json")
 _TYPES = {
@@ -50,6 +51,15 @@ def _walk(value, schema: dict, pointer: str, errors: list, warnings: list) -> No
                 re.compile(value)
             except re.error:
                 errors.append(f"{pointer}: not a valid regular expression")
+        if schema.get("format") == "uri":
+            try:
+                url = urlsplit(value)
+                if (not value.startswith("https://") or not url.hostname
+                        or url.username is not None or url.password is not None
+                        or re.search(r"[\s\\]", value)):
+                    raise ValueError()
+            except ValueError:
+                errors.append(f"{pointer}: expected an absolute HTTPS URL without credentials")
     if isinstance(value, int) and not isinstance(value, bool):
         if "minimum" in schema and value < schema["minimum"]:
             errors.append(f"{pointer}: below minimum {schema['minimum']}")
@@ -61,6 +71,11 @@ def _walk(value, schema: dict, pointer: str, errors: list, warnings: list) -> No
         for name in schema.get("required", []):
             if name not in value:
                 errors.append(f"{pointer}/{name}: required")
+        for name, required in schema.get("dependentRequired", {}).items():
+            if name in value:
+                for key in required:
+                    if key not in value:
+                        errors.append(f"{pointer}/{key}: required")
         for name, item in value.items():
             child = f"{pointer}/{_escape(name)}"
             if "propertyNames" in schema:

@@ -47,7 +47,7 @@ test("manifest declares exactly the canvas and read-only actions the entry regis
 test("example config validates and field model covers every supported setting", () => {
     assert.deepEqual(validateConfig(example, schema), { errors: [], warnings: [] });
     const fields = describeFields({}, schema);
-    assert.equal(fields.length, 36);
+    assert.equal(fields.length, 38);
     const blocked = fields.find((f) => f.pointer === "/scope/blocked_domains");
     assert.equal(blocked.set, false);
     assert.equal(blocked.hasDefault, true);
@@ -246,7 +246,8 @@ async function withServer(t, content) {
     const api = (route, { method = "GET", body, headers = {} } = {}) => fetch(`${server.origin}${route}`, {
         method,
         headers: { Authorization: `Bearer ${server.token}`, ...(body ? { "Content-Type": "application/json" } : {}), ...headers },
-        body: body ? JSON.stringify(body) : undefined,
+        body: body ? JSON.stringify({ bindingRevision: server.binding.snapshot().bindingRevision,
+            selectionRevision: server.binding.snapshot().selectionRevision, ...body }) : undefined,
     });
     return { dir, file, server, api };
 }

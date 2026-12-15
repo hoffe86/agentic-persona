@@ -100,7 +100,16 @@ native input dialogs require an explicit `configPath`.
   overwritten.
 - **Path binding:** only an absolute local file named `config.json` in an
   existing directory outside the plugin; no UNC paths, symbolic links or other
-  files.
+  files. Inside the canvas, **Validate / Use** accepts a local DATA directory.
+  Dirty drafts require Save or explicit Discard; Cancel keeps the old binding.
+  Rebinding loads the other directory's own config, without copying files or
+  changing scheduled callers.
+- **Online pairing:** an explicit connection and online-folder selection,
+  followed by **I confirm these folders correspond.**, resolves the folder's
+  canonical URL and stable IDs into the draft. URL/ID fields cannot be edited
+  through the generic editor. Normal Preview/Save is still required.
+  Refresh by IDs and removal through **Use local links** are also explicit.
+  See [the pairing steps](configuration.md#select-data-and-pair-an-online-folder-in-canvas).
 - **Isolation:** a loopback-only HTTP server per canvas instance, a random
   bearer token in the URL fragment, Host and Origin checks, JSON-only mutations,
   bounded request size and timeouts, and a strict content security policy.
@@ -111,6 +120,41 @@ native input dialogs require an explicit `configPath`.
 
 The core workflow does not depend on the canvas. Where no renderer exists, use
 the JSON fallback.
+
+### Metadata boundary and host support
+
+The owning Canvas callback's `ctx.session.rpc.mcp` is the only external lookup
+boundary. Its experimental `listConfigured`, `listTools({serverName})` and
+`callTool({serverName, toolName, arguments})` methods preserve the SDK's server
+admission and permission policy. The extension never calls materializing
+`mcp.list`, starts or enables servers, signs in, sends model messages or uses
+an agent callback. It adds no Graph client, token handling, OS sync database
+inspection or native library.
+
+Effect-free configuration discovery lists already-connected Microsoft 365 /
+WorkIQ candidates. The user must choose one; only that server's connected
+tool schemas and fixed `search_paths`/`fetch` metadata operations are used.
+The browser sends opaque backend connection/folder handles and binding,
+selection and draft revisions, never server/tool names, arbitrary resource
+paths, tool arguments or continuation URLs. Local DATA paths stay local.
+The backend requests only drive identity and folder
+`id,name,folder,parentReference,webUrl`, with `$top=50` for children.
+There is no recursive scan, automatic page draining or cloud write.
+
+The [Work IQ MCP reference](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/tool-reference)
+defines fetch results as `results[].data` with `statusCode`, and blocks
+`$skip`/`$skiptoken`. A next link therefore produces an explicit incomplete-list
+notice, not a continuation request. Unknown envelopes and mismatched or
+non-folder selections fail closed. Selected metadata is fetched again before
+acceptance; the [Graph driveItem contract](https://learn.microsoft.com/en-us/graph/api/resources/driveitem)
+defines the canonical `webUrl` and folder facet.
+
+Both Windows and macOS use Node's host-native filesystem/path APIs and the
+same owning-session SDK boundary. Each host needs the experimental API and an
+existing authenticated connection. Offline path-dialect and mocked SDK tests
+are portable evidence, not proof of live macOS execution, tenant permissions,
+folder correspondence or sync. No actual user DATA or live OneDrive reads are
+part of author verification.
 
 ## Podcast SSML
 
@@ -141,6 +185,9 @@ Offline tests cover manifest and discovery layout, links, JSON, configuration
 validation, the canvas server and file handling, the SSML guardrail with
 fixture documents, the podcast wrapper with a mocked Azure CLI and HTTP, the
 To Do UI evidence validator and the delivery record helper.
+Canvas metadata tests use only synthetic SDK responses. They also start and
+close the real loopback server and check authenticated `GET /api/state`
+readiness. No new standalone HTTP app is deployed.
 
 Not verified by this package:
 

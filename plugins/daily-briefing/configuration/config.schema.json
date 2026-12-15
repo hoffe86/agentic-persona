@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/hoffe86/agentic-persona/plugins/daily-briefing/configuration/config.schema.json",
   "title": "Daily Briefing private config.json",
-  "description": "Operational settings in <DATA>\\config.json. Bindings, schedules, credentials and host permissions are not config options. Unknown properties are preserved but unsupported.",
+  "description": "Operational settings in <DATA>/config.json. Host schedules, credentials and permissions are not config options. Optional online folder IDs support metadata refresh only. Unknown properties are preserved but unsupported.",
   "type": "object",
   "properties": {
     "mode": {
@@ -25,8 +25,18 @@
     },
     "onedrive_web_folder": {
       "type": "string",
-      "description": "Verified https web URL of the synced DATA folder. Omit for local links (local links block Teams delivery).",
+      "description": "Canonical HTTPS web URL of the online DATA folder, not Briefings. Canvas resolves it read-only after explicit folder correspondence confirmation. Legacy URL-only settings are stored, not verified. Output links append /Briefings/<run_id>/<file>. Omit for local links (local links block Teams delivery).",
+      "format": "uri",
       "pattern": "^https://[^\\s]+$"
+    },
+    "onedrive_folder": {
+      "type": "object",
+      "description": "Optional stable online folder binding. Only Canvas metadata pairing or refresh changes these IDs. Correspondence is user-confirmed, not proof of sync or access.",
+      "properties": {
+        "drive_id": { "type": "string", "minLength": 1, "pattern": "\\S" },
+        "item_id": { "type": "string", "minLength": 1, "pattern": "\\S" }
+      },
+      "required": ["drive_id", "item_id"]
     },
     "scan": {
       "type": "object",
@@ -363,5 +373,6 @@
     "teams",
     "decisions",
     "retention"
-  ]
+  ],
+  "dependentRequired": { "onedrive_folder": ["onedrive_web_folder"] }
 }

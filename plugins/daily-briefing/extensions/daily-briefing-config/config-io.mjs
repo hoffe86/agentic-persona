@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import path from "node:path";
+import { URL } from "node:url";
 
 export const MAX_BYTES = 256 * 1024;
 
@@ -17,6 +18,15 @@ export class ConfigError extends Error {
 
 export function digest(text) {
     return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+// Host-native path semantics in production; both standard path dialects can
+// be checked offline without Windows APIs or access to user DATA.
+export function localDataConfigPath(directory, paths = path) {
+    if (typeof directory !== "string" || !paths.isAbsolute(directory) || /^(\\\\|\/\/)/.test(directory) ||
+        (paths.sep === "\\" && paths.parse(directory).root.length === 1))
+        throw new ConfigError("path_invalid", "Enter an absolute local DATA folder.");
+    return paths.join(directory, "config.json");
 }
 
 function isInside(child, parent) {
@@ -119,6 +129,14 @@ export function validateConfig(value, schema) {
             if (node.format === "regex") {
                 try { new RegExp(item); } catch { errors.push(`${pointer}: not a valid regular expression`); }
             }
+            if (node.format === "uri") {
+                try {
+                    const url = new URL(item);
+                    if (!/^https:\/\/[^/?#\\\s]+/.test(item) || !url.hostname || url.username || url.password ||
+                        item.split("/")[2].includes("@") || /[\s\\]/.test(item))
+                        throw new Error();
+                } catch { errors.push(`${pointer}: expected an absolute HTTPS URL without credentials`); }
+            }
         }
         if (Number.isInteger(item) && node.minimum !== undefined && item < node.minimum)
             errors.push(`${pointer}: below minimum ${node.minimum}`);
@@ -126,6 +144,9 @@ export function validateConfig(value, schema) {
         if (typeOk(item, "object")) {
             const properties = node.properties ?? {};
             for (const name of node.required ?? []) if (!(name in item)) errors.push(`${pointer}/${name}: required`);
+            for (const [name, required] of Object.entries(node.dependentRequired ?? {}))
+                if (Object.hasOwn(item, name)) for (const key of required)
+                    if (!Object.hasOwn(item, key)) errors.push(`${pointer}/${key}: required`);
             for (const [name, child] of Object.entries(item)) {
                 const childPointer = `${pointer}/${escapePointer(name)}`;
                 if (node.propertyNames) walk(name, node.propertyNames, childPointer);
@@ -164,6 +185,7 @@ export function describeFields(value, schema) {
         const found = lookup(value ?? {}, keys);
         return {
             keys, pointer: `/${keys.map(escapePointer).join("/")}`, type: node.type,
+            readonly: keys[0] === "onedrive_folder" || keys[0] === "onedrive_web_folder",
             enum: node.enum ?? null, description: node.description ?? "",
             required, hasDefault: Object.hasOwn(node, "default"), default: node.default ?? null,
             set: found.set, value: found.set ? found.value : null,
@@ -195,6 +217,8 @@ export function applyEdits(value, edits, schema) {
     const known = leaves(schema);
     const next = structuredClone(value ?? {});
     for (const edit of edits) {
+        if (["onedrive_folder", "onedrive_web_folder"].includes(edit?.keys?.[0]))
+            throw new ConfigError("readonly", "OneDrive URL and IDs are read-only. Use folder pairing, refresh or local links.");
         if (!edit || !Array.isArray(edit.keys) || !known.some((leaf) => sameKeys(leaf.keys, edit.keys)))
             throw new ConfigError("edit_invalid", "Only supported settings can be edited.");
         const parents = edit.keys.slice(0, -1);

@@ -105,10 +105,22 @@ not assume a connection, repair setup or approve permissions. See
 |---|---|
 | `config.json` | Settings (see [configuration reference](docs/configuration.md)). |
 | `state.json` / `dry-run-state.json` | Cursors, known items, open decisions, retry queue, write and delivery holds. |
-| `Briefings/<date>.md` | Reports, with podcast sidecars using the same stem. |
+| `Briefings/<run_id>/<date>.md` | Reports, with podcast sidecars using the same stem in the same run folder. |
 | `runs/<run_id>/` | Phase results, To Do write journal and delivery record. |
 
 DATA lives outside any repository and outside the installed plugin.
+DATA must already exist. Publication creates missing `Briefings/<run_id>/`
+directories within it. Private records remain in `runs/<run_id>/`.
+The helper does not upload files or configure OneDrive. Local existence does
+not prove sync or online access.
+
+The optional config Canvas can select another local DATA directory with
+**Validate / Use**. It can also pair it with an explicitly selected online
+OneDrive folder through an existing Microsoft 365 / WorkIQ connection.
+The canonical URL and stable IDs are read-only and enter only the draft;
+Preview/Save remains required. This works through the same session SDK on
+Windows and macOS, with no sync detection, upload or new sign-in.
+See [folder pairing](docs/configuration.md#select-data-and-pair-an-online-folder-in-canvas).
 
 ## Key rules
 
@@ -138,7 +150,7 @@ All checks are offline and use synthetic data:
 
 ```powershell
 python -B -m unittest discover -s plugins\daily-briefing\tests -v
-node --test plugins\daily-briefing\extensions\daily-briefing-config\tests\
+node --test plugins/daily-briefing/extensions/daily-briefing-config/tests/config-canvas.test.mjs plugins/daily-briefing/extensions/daily-briefing-config/tests/onedrive.test.mjs
 pwsh -NoProfile -File plugins\daily-briefing\tests\test-podcast.ps1
 powershell -NoProfile -File plugins\daily-briefing\tests\test-podcast.ps1
 pwsh -NoProfile -File plugins\daily-briefing\tests\test-ssml.ps1

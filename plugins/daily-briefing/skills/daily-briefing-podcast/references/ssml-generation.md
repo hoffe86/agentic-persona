@@ -8,12 +8,12 @@ Deterministic code only checks the model output.
 
 ## Contract
 
-- **Input:** the filtered spoken transcript `Briefings/<stem>.podcast.md`
+- **Input:** the filtered spoken transcript `Briefings/<run_id>/<stem>.podcast.md`
   written by the [podcast skill](../SKILL.md), and the
   configured voice (`BRIEFING_VOICE`, default `de-DE-ConradNeural`).
 - **Output:** `runs/<run_id>/04-podcast.attempt-1.ssml` and, only after a
   rejection, `04-podcast.attempt-2.ssml`. The publish helper copies the
-  accepted attempt to `Briefings/<stem>.podcast.ssml`.
+  accepted attempt to `Briefings/<run_id>/<stem>.podcast.ssml`.
 - **Text fidelity:** the text inside each `p` equals one transcript paragraph,
   character for character after whitespace normalization. Markup only wraps
   the original words. Spoken expansions go into `sub alias`; the model never
@@ -38,7 +38,7 @@ Deterministic code only checks the model output.
 ```powershell
 & "$SKILL\scripts\Test-BriefingSsmlFile.ps1" `
     -SsmlPath "$DATA\runs\$runId\04-podcast.attempt-1.ssml" `
-    -TranscriptPath "$DATA\Briefings\$stem.podcast.md" -DataPath $DATA
+    -TranscriptPath (Join-Path $DATA "Briefings/$runId/$stem.podcast.md") -DataPath $DATA
 ```
 
 The script prints `{"valid":…,"errors":[{"code","detail"}]}` and exits `0`
