@@ -1,7 +1,7 @@
 {
   "name": "daily-briefing",
-  "version": "0.3.1",
-  "description": "Daily Briefing for Microsoft 365: read-only research and agenda, desktop-first To Do filing with verified details and complete coverage, bounded browser startup where supported, a safe configuration canvas and an optional German podcast.",
+  "version": "0.4.0",
+  "description": "Daily Briefing for Microsoft 365: read-only research and agenda, desktop-first To Do filing with verified details and complete coverage, per-run OneDrive publication, a safe configuration canvas with Microsoft 365 resource pickers and an optional German podcast.",
   "author": {
     "name": "hoffe86",
     "url": "https://github.com/hoffe86"
