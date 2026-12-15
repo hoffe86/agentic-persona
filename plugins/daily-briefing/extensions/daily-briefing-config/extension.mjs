@@ -1,12 +1,12 @@
 // Daily Briefing config canvas: optional editor for one bound DATA config.json.
-// Wiring only; file rules live in config-io.mjs and HTTP rules in server.mjs.
+// Wiring only; file rules live in server/config-io.mjs and HTTP rules in server/server.mjs.
 // The canvas never starts a briefing, agenda, podcast, To Do or Teams operation.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { joinSession, createCanvas, CanvasError } from "@microsoft/copilot-sdk/extension";
 import manifest from "./extension.json" with { type: "json" };
-import { ConfigError, resolveOpenConfigPath } from "./config-io.mjs";
-import { createStore, loadSchema, startServer } from "./server.mjs";
+import { ConfigError, resolveOpenConfigPath } from "./server/config-io.mjs";
+import { createStore, loadSchema, startServer } from "./server/server.mjs";
 
 const pluginRoot = path.resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const [declaration] = manifest.canvases;
@@ -28,11 +28,11 @@ function instance(ctx) {
 
 const actionHandlers = {
     status: async (ctx) => {
-        try { return await stores.get(instance(ctx).file).status(); }
+        try { return await instance(ctx).server.binding.status(); }
         catch (error) { throw toCanvasError(error); }
     },
     validate: async (ctx) => {
-        const state = stores.get(instance(ctx).file).snapshot();
+        const state = instance(ctx).server.binding.snapshot();
         return { parseError: state.parseError, errors: state.errors, warnings: state.warnings };
     },
 };
@@ -40,16 +40,19 @@ const actionHandlers = {
 async function open(ctx) {
     try {
         const existing = instances.get(ctx.instanceId);
-        const file = await resolveOpenConfigPath(ctx, pluginRoot, existing?.file);
-        if (existing && existing.file === file) return { title: "Daily Briefing configuration", url: existing.server.url };
+        const file = await resolveOpenConfigPath(ctx, pluginRoot, existing?.server.binding.file);
+        if (existing && existing.server.binding.file === file) return { title: "Daily Briefing configuration", url: existing.server.url };
+        if (existing?.server.binding.snapshot().dirty)
+            throw new ConfigError("dirty_draft", "Save or discard this panel's draft before opening another DATA folder.", 409);
         if (existing) await close(ctx);
         schemaPromise ??= loadSchema();
-        let store = stores.get(file);
-        if (!store) {
-            store = await createStore(file, await schemaPromise);
-            stores.set(file, store);
-        }
-        const server = await startServer(store);
+        const schema = await schemaPromise;
+        const getStore = async (target) => {
+            if (!stores.has(target)) stores.set(target, createStore(target, schema));
+            return stores.get(target);
+        };
+        const store = await getStore(file);
+        const server = await startServer(store, { session: ctx.session, pluginRoot, getStore });
         instances.set(ctx.instanceId, { file, server });
         const state = store.snapshot();
         return {
@@ -67,7 +70,8 @@ async function close(ctx) {
     if (!entry) return;
     instances.delete(ctx.instanceId);
     await entry.server.close();
-    if (![...instances.values()].some((other) => other.file === entry.file)) stores.delete(entry.file);
+    // Keep shared drafts while any panel remains. Rebinding never copies state.
+    if (!instances.size) stores.clear();
 }
 
 await joinSession({

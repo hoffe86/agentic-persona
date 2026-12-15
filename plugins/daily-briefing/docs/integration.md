@@ -84,23 +84,136 @@ it never searches for DATA or chooses a default file. Cancelling opens no file.
 Reopening the same panel without input reuses its bound file. Hosts without
 native input dialogs require an explicit `configPath`.
 
+In this repository, `.github/extensions/daily-briefing-config` loads the same
+extension directly from the worktree as a repository canvas. Reload extensions
+after source edits; the installed plugin copy remains separate and unchanged.
+
+The UI ships as local bundled assets, including third-party license notices.
+Installed canvases do not download scripts, contact a CDN or run npm at startup.
+To rebuild after editing its React sources, run these commands from the repository
+root, then reload extensions when no unsaved canvas input needs to be kept:
+
+```powershell
+npm --prefix plugins\daily-briefing\extensions\daily-briefing-config ci
+npm --prefix plugins\daily-briefing\extensions\daily-briefing-config run build
+```
+
+- **Navigation:** the Fluent UI React toolbar provides field search, Fields,
+  JSON and Changes views, Commands, More options and panel-lifetime toolbar pins.
+  It follows the Solution Profile canvas layout: search, labelled icon actions
+  for Views, Commands and More options, then the always-visible Save action.
+  Options open in an anchored popover, not an extra toolbar row. Views indicate
+  the active view; Escape dismisses popovers and restores the trigger's focus.
+  Section tabs fit the available width with separate count and error
+  badges. Tabs support arrow keys, Home/End and an anchored **More** menu with
+  hidden-section counts and validation markers.
+  Tab panels have a section heading and bordered subsection cards with a
+  full-width title band, divider and separately padded content. Fields sharing
+  a parent form one card; each tab's direct settings appear under **General**.
+  The **Overview** tab includes a separate **Scan** subsection for scan settings.
+  The **Sources** tab groups the **To Do**, **Mail** and **Teams** source
+  settings in separate subsections. Teams delivery stays under **Delivery**.
+  Field search keeps only matching subsections visible.
+  Field headers place help beside the label and a compact state badge at the
+  opposite edge. Tooltips explain set, unset, read-only and unapplied states.
+  Controls, dialogs, tags and spacing use the same visual hierarchy as the
+  Solution Profile canvas, while Fluent owns their interaction behavior.
+  Navigation never saves or starts metadata lookups. Fluent components own
+  dialogs, menus, tooltips, disclosures and keyboard focus; the native HTML
+  dialog API is not required.
+- **Code rendering:** locally bundled Monaco enhances JSON-object inputs and
+  the read-only complete JSON draft. Inline diff editors compare the full disk
+  snapshot with the exact draft in Changes and Save. JSON-object edits still
+  use the allowlisted field-edit boundary; the full JSON view cannot mutate the
+  configuration. Unapplied field text remains separate from the shared draft.
+  Monaco follows the same host semantic theme resources as the controls.
+  Editor models and listeners are disposed when their view closes. Plain-text
+  controls remain available if loading fails, with an explicit error. Editor
+  code, JSON validation workers, fonts and styles come only from the same
+  loopback origin; built-in image glyphs can also use data URLs. External JSON
+  schema fetching is disabled.
+- **Local DATA folder:** a separate disclosure below search holds the current
+  configuration path and local DATA selection, independent of tabs and views.
+  Its command opens the disclosure without changing the field search or view.
+- **OneDrive folder section:** a dedicated subsection in **Overview** holds the
+  editable local output folder, read-only web URL and folder IDs, local-link mode
+  and **Choose online folder…**. Output is independent of private DATA. An unset
+  output folder keeps `DATA/Briefings` and the legacy DATA web mapping.
+  Changing the output root clears the old web binding in the draft; the matching
+  online output root needs a new pairing. Save creates no directories or files
+  other than the approved configuration and its backup.
+  Opening the connection dialog loads available connections asynchronously.
+  Its top-right refresh button reloads the list. Choosing a connection opens a
+  separate folder-tree dialog with folder icons and its own refresh button.
+  Tree refresh clears the selection without changing the draft. **Save**
+  confirms the selected folder's correspondence with the displayed local folder,
+  updates only the draft and closes the dialog; there is no confirmation checkbox.
+  Cancel, Close and Escape discard online selection and invalidate pending results
+  without changing DATA, its validated local selection or the saved file.
+  Failed cancellation stays visible in the dialog; late results are discarded.
+  There is no separate OneDrive tab. Its command opens the Overview subsection.
 - **Fields:** every supported setting from the schema, shown as set, default
   or absent, so that leaving a value out (inheriting the default) differs from
   writing the default explicitly. Properties unknown to the schema are listed
-  and preserved on save.
+  and preserved on save. Field headings use readable labels, with full setting
+  paths in smaller muted monospace text beneath them. A help icon beside each field name shows its description
+  on hover, focus or click; Escape dismisses it. Descriptions remain searchable.
+  Writable fields are editable without enabling checkboxes. Editing sets a value;
+  clearing an optional input removes the setting so its default applies. Blank
+  optional text, empty lists and empty JSON objects count as unset. Boolean
+  selectors distinguish **Not set**, **true** and **false**; required fields have
+  no unset choice. Explicit `false` and `0` remain values. Required empty inputs
+  follow schema validation, and required empty lists remain explicit `[]`.
   `todo.evidence_list_aliases` is an optional JSON-object field mapping evidence
   names to string arrays. Invalid JSON stays unsaved; invalid map entries block
-  saving. The editor does not infer aliases from observed lists.
+  saving. The editor does not infer aliases from observed lists. Arrays use
+  Apply/Cancel list dialogs and permit repeated values. Mail lists, including
+  deadline keywords, appear as tags with an inline **+** button. In list dialogs,
+  **Enter** adds the typed item; selecting an item removes it from the dialog.
+  **Apply to draft**, or **Save** in a resource picker, changes only the configuration draft. Unapplied field text
+  survives navigation and recovery; it blocks Save until applied or explicitly
+  discarded. Stale list intent cannot apply to a changed draft or DATA binding.
+- **Shared resource picker:** content-independent connection, dialog, tree and
+  list controls serve OneDrive folders, mail folders/rules, To Do lists and
+  Teams delivery chats/channels. Opening the connection dialog loads metadata
+  asynchronously; selecting a connection opens the item dialog. Each dialog
+  has its own refresh button. Resource adapters own read operations, selection
+  rules and projection; UI controls cannot choose API paths or write remotely.
+  Trees load children on first expand and cache them for the dialog; pages
+  require explicit Load more. Rules offer enabled names only. Existing entries
+  stay independent of metadata. Mail and To Do picks retain exact configured
+  names; Teams picks retain explicit destination identities. See
+  [mailbox selection](configuration.md#choose-mailbox-folders-and-rules-in-canvas).
+- **Theme:** the host mirrors its active theme's documented semantic colours,
+  typography resources and Rampa stylesheet into the isolated canvas. An adapter
+  maps semantic resources to Fluent tokens and follows theme changes without
+  reloading the configuration. Missing resources use Fluent's light/dark defaults.
+  The canvas does not depend on app-internal classes or raw palette values.
 - **Explicit save:** edits stay in an in-memory draft. Saving requires a fresh
   diff preview of exactly the text to be written and a draft without
-  validation errors.
+  validation errors. **Save configuration…** fetches that fresh preview and
+  shows checks and an explicit approval box. Cancel/Escape closes the dialog
+  without discarding the draft. Any edit, metadata action or error revokes
+  approval. Failed writes refresh revisions without an automatic retry.
 - **Safe write:** an existing file is first copied to a timestamped
   `config.json.bak-*` beside it; the new text is written to a temporary file
   and atomically renamed. A file changed on disk since loading is not
   overwritten.
 - **Path binding:** only an absolute local file named `config.json` in an
   existing directory outside the plugin; no UNC paths, symbolic links or other
-  files.
+  files. Inside the canvas, **Validate / Use** accepts a local DATA directory.
+  File and DATA-folder inputs accept surrounding spaces and matching single or
+  double quotes; spaces and quotes inside folder names are preserved.
+  Dirty drafts require Save or explicit Discard; Cancel keeps the old binding.
+  Rebinding loads the other directory's own config, without copying files or
+  changing scheduled callers.
+- **Online pairing:** an explicit connection and online-folder selection,
+  followed by the folder dialog's **Save**, resolves the folder's
+  canonical URL and stable IDs into the draft. URL/ID fields cannot be edited
+  through the generic editor. An explicitly approved Save is still required.
+  Connection and tree refreshes read metadata only. Removal through
+  **Use local links** changes only the draft.
+  See [the pairing steps](configuration.md#select-data-and-pair-an-online-folder-in-canvas).
 - **Isolation:** a loopback-only HTTP server per canvas instance, a random
   bearer token in the URL fragment, Host and Origin checks, JSON-only mutations,
   bounded request size and timeouts, and a strict content security policy.
@@ -111,6 +224,78 @@ native input dialogs require an explicit `configPath`.
 
 The core workflow does not depend on the canvas. Where no renderer exists, use
 the JSON fallback.
+
+### Metadata boundary and host support
+
+The owning Canvas callback's `ctx.session.rpc.mcp` is the only external lookup
+boundary. Its experimental `listConfigured`, `listTools({serverName})` and
+`callTool({serverName, toolName, arguments})` methods preserve the SDK's server
+admission and permission policy. The extension never calls materializing
+`mcp.list`, starts or enables servers, signs in, sends model messages or uses
+an agent callback. It adds no Graph client, token handling, OS sync database
+inspection or native library.
+
+Effect-free configuration discovery lists already-connected Microsoft 365 /
+WorkIQ candidates. The user must choose one; only that server's connected
+tool schemas and fixed metadata operations are used. OneDrive pairing uses
+`search_paths` and `fetch`; mailbox selection feature-detects `fetch` directly.
+The rule endpoint can work even when path discovery omits it, so discovery
+is not a rule capability gate. Unsupported fetch schemas fail closed.
+The browser sends opaque backend connection/folder handles and binding,
+selection and draft revisions, never server/tool names, arbitrary resource
+paths, tool arguments or continuation URLs. Local DATA paths stay local.
+For OneDrive, the backend requests only drive identity and folder
+`id,name,folder,parentReference,webUrl`, with `$top=50` for children.
+There is no recursive scan, automatic page draining or cloud write.
+
+The [Work IQ MCP reference](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/tool-reference)
+defines fetch results as `results[].data` with `statusCode`, and blocks
+`$skip`/`$skiptoken`. OneDrive pairing therefore gives an explicit incomplete-list
+notice, not a continuation request. Unknown envelopes and mismatched or
+non-folder selections fail closed. Selected metadata is fetched again before
+acceptance; the [Graph driveItem contract](https://learn.microsoft.com/en-us/graph/api/resources/driveitem)
+defines the canonical `webUrl` and folder facet.
+
+The internal resource catalog uses only fixed read paths:
+
+- `/me/mailFolders` and `/me/mailFolders/{id}/childFolders` with
+  `id,displayName,parentFolderId,childFolderCount`.
+- `/me/mailFolders/inbox/messageRules` with `id,displayName,isEnabled`.
+- `/me/todo/lists` with `id,displayName`.
+- `/me/chats` with a bounded page size and expanded members for untitled labels.
+- `/me/joinedTeams`, then `/teams/{id}/channels` with
+  `id,displayName,membershipType`.
+
+The validated root collection anchors ancestry; child collections validate
+their requested parent. No mailbox-root lookup or hidden ancestor crawl is
+needed. Rule conditions, actions, targets and messages are never fetched.
+The Graph [folder list](https://learn.microsoft.com/en-us/graph/api/user-list-mailfolders)
+and [rule list](https://learn.microsoft.com/en-us/graph/api/mailfolder-list-messagerules)
+contracts describe those collections. Permission and continuation support
+still depend on the selected connection.
+
+Mailbox continuations may be relative. The backend validates their exact
+collection and fixed projection, accepts only bounded `$skip` or `$skiptoken`,
+then rebuilds the fixed request. Foreign paths, unknown parameters and repeated
+cursors reject the entire batch. The browser receives only opaque continuation
+handles. No arbitrary URL can become an SDK call. Limits are enforced on actual
+response size and item count, not the requested `$top=50`.
+
+Catalog state is ephemeral and separate from OneDrive selection state and the
+shared config draft. Metadata reads never advance config or selection revisions.
+The same store-wide lease covers both metadata boundaries and all panels, even
+after a logical cancel/timeout while the SDK settles. Apply validates the
+original revision tuple and catalog handles at the serialized leaf-edit
+boundary, and consumes valid intent atomically with that draft edit. Stale
+requests cannot be replayed or auto-rebased. Close discards the catalog; it is
+not exposed through agent-facing actions, persisted or logged.
+
+Both Windows and macOS use Node's host-native filesystem/path APIs and the
+same owning-session SDK boundary. Each host needs the experimental API and an
+existing authenticated connection. Offline path-dialect and mocked SDK tests
+are portable evidence, not proof of live macOS execution, tenant permissions,
+folder correspondence or sync. No actual user DATA or live OneDrive reads are
+part of author verification.
 
 ## Podcast SSML
 
@@ -126,11 +311,14 @@ written briefing and tasks are unaffected.
 ## Teams delivery
 
 On Copilot hosts an opt-in step posts one short sanitized summary with verified
-web links to the report and podcast into the user's own Teams self-chat (see
+web links to the report and podcast into the user's own Teams self-chat by
+default, or an explicitly configured chat or channel (see
 the [delivery contract](../skills/daily-briefing/references/teams-delivery.md)).
-It requires a supported Teams chat tool on the same exact signed-in WorkIQ
-account and a self-chat URL matching the configured source tenant filter,
-not proof of the connection's tenant. It never sends in `dry_run`, records the
+It requires supported destination read/send operations on the same exact
+signed-in WorkIQ account. Fresh metadata must prove exact destination IDs,
+the configured source tenant and current access; a saved label or picker
+result cannot authorize a send. This is not proof of the connection's tenant.
+It never sends in `dry_run`, records the
 send intent and returned evidence, and holds an uncertain send for reconciliation.
 The plugin is the only supported delivery owner. Do not configure a separate
 host relay.
@@ -141,12 +329,15 @@ Offline tests cover manifest and discovery layout, links, JSON, configuration
 validation, the canvas server and file handling, the SSML guardrail with
 fixture documents, the podcast wrapper with a mocked Azure CLI and HTTP, the
 To Do UI evidence validator and the delivery record helper.
+Canvas metadata tests use only synthetic SDK responses. They also start and
+close the real loopback server and check authenticated `GET /api/state`
+readiness. No new standalone HTTP app is deployed.
 
 Not verified by this package:
 
 - Discovery of the `extensions/` entry and rendering of the canvas from an
   installed plugin on each host.
-- Availability, schema and account binding of Teams self-chat tools.
+- Availability, schema and account binding of Teams destination tools.
 - Quality of live model-written SSML and Azure Speech pronunciation.
 - Host scheduling, Microsoft 365 and Azure sign-in, RBAC, desktop app access,
   exact account chooser behaviour and browser selectors.

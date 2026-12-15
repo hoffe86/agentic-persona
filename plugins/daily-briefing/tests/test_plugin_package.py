@@ -1,6 +1,7 @@
 """Offline package, discovery, documentation and helper contracts for the plugin."""
 
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -15,15 +16,20 @@ SKILLS = {
     "daily-briefing-podcast",
 }
 FRONTMATTER = re.compile(r"\Aname: [a-z0-9-]+\ndescription: >-\n(?:  \S[^\n]*\n)+\Z")
-TEXT_SUFFIXES = {".md", ".json", ".py", ".ps1", ".mjs", ".js", ".html", ".css"}
+TEXT_SUFFIXES = {".md", ".json", ".py", ".ps1", ".mjs", ".js", ".jsx", ".html", ".css"}
 sys.path.insert(0, str(PLUGIN / "skills" / "daily-briefing" / "scripts"))
 import delivery_record  # noqa: E402
 
 
 def files(suffixes=TEXT_SUFFIXES, include_self=True):
-    return sorted(p for p in PLUGIN.rglob("*")
-                  if p.is_file() and p.suffix in suffixes and "__pycache__" not in p.parts
-                  and (include_self or p.resolve() != Path(__file__).resolve()))
+    found = []
+    for directory, directories, names in os.walk(PLUGIN):
+        directories[:] = [name for name in directories if name not in {"node_modules", "__pycache__"}]
+        for name in names:
+            path = Path(directory) / name
+            if path.suffix in suffixes and (include_self or path.resolve() != Path(__file__).resolve()):
+                found.append(path)
+    return sorted(found)
 
 
 def anchors(target):
@@ -87,7 +93,13 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual([c["id"] for c in manifest["canvases"]], ["daily-briefing-config"])
         self.assertEqual({a["name"] for a in manifest["canvases"][0]["actions"]}, {"status", "validate"})
         self.assertTrue((root / "extension.mjs").is_file())
-        self.assertFalse((root / "package.json").exists())
+        package = json.loads((root / "package.json").read_text(encoding="utf-8"))
+        self.assertTrue(package["private"])
+        self.assertIn("@fluentui/react-components", package["dependencies"])
+        self.assertNotIn("@microsoft/copilot-sdk", package["dependencies"])
+        self.assertTrue((root / "package-lock.json").is_file())
+        self.assertTrue((root / "assets/app.js").is_file())
+        self.assertTrue((root / "assets/THIRD-PARTY-NOTICES.txt").is_file())
 
 
 
@@ -339,11 +351,11 @@ class ValidatorCliTests(unittest.TestCase):
 
 
 class DeliveryRecordTests(unittest.TestCase):
-    WEB = "https://contoso-my.sharepoint.com/personal/synthetic/Documents/Briefings"
+    WEB = "https://contoso-my.sharepoint.com/personal/synthetic/Documents/DailyBriefing"
 
     def summary(self, **overrides):
-        value = {"headline": "Daily Briefing 2026-12-08", "report_url": f"{self.WEB}/2026-12-08.md",
-                 "podcast_url": f"{self.WEB}/2026-12-08.podcast.mp3", "podcast_status": "ready",
+        value = {"headline": "Daily Briefing 2026-12-08", "report_url": f"{self.WEB}/Briefings/2026-12-08/2026-12-08.md",
+                 "podcast_url": f"{self.WEB}/Briefings/2026-12-08/2026-12-08.podcast.mp3", "podcast_status": "ready",
                  "todo": "2 filed"}
         value.update(overrides)
         return value
@@ -353,7 +365,7 @@ class DeliveryRecordTests(unittest.TestCase):
         self.assertEqual(built["status"], "pending")
         self.assertRegex(built["intent_hash"], r"^[0-9a-f]{64}$")
         self.assertLessEqual(len(built["message"]), delivery_record.MAX_CHARS)
-        self.assertEqual(built["links"]["podcast"], f"{self.WEB}/2026-12-08.podcast.mp3")
+        self.assertEqual(built["links"]["podcast"], f"{self.WEB}/Briefings/2026-12-08/2026-12-08.podcast.mp3")
 
     def test_local_or_foreign_links_block_or_drop(self):
         for report in (r"D:\Data\Briefings\2026-12-08.md", "file:///d:/x.md", "https://elsewhere.example/x.md"):

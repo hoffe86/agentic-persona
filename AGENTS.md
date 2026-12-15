@@ -1,0 +1,187 @@
+<!-- GENERATED-BY: scripts/generate-agents-md.ps1 -->
+# AGENTS.md — agentic-persona
+
+> Generated from `solution-profile.yaml` on 2026-12-15.
+> Do not edit by hand — use the `solution-profile-interview` skill's bundled generator
+> (this harness repository also provides `scripts/generate-agents-md.ps1` / `.sh` wrappers).
+
+Portable context using the [AGENTS.md](https://agents.md) convention.
+The authoritative contracts are `.github/solution-profile.yaml` (or the explicit
+profile selected for generation), repository instructions and the configured
+`*.agent.md` files.
+
+## Project context
+
+- **Project**: agentic-persona
+- **Primary language(s)**: python, javascript, powershell
+- **Backlog platform**: none
+- **Documentation**: README.md (platform: unspecified)
+- **Branch naming**: unspecified
+- **Commit convention**: unspecified
+- **Default branch**: main
+
+## How to interact
+
+`dev-lead` supervises Research → Plan → Implement → Review against prepared
+decisions. Plans need human approval; tracker tasks are conditional on the
+profile. After approval, `dev-lead` may author an approved application/IaC task
+and its tests directly or delegate it to the relevant specialist; data-science
+analysis remains delegated to `data-scientist`. Tasks are
+implemented sequentially and authors own their tests; reviewers are independent.
+Workers return these canonical hand-off blocks:
+
+- `IMPLEMENTATION COMPLETE` (coding — production code **and** the tests covering it)
+- `ANALYSIS COMPLETE` (data-scientist — an answer plus its evidence)
+- `INFRASTRUCTURE COMPLETE` (infrastructure)
+- `ARCHITECTURE DESIGN COMPLETE` (architect)
+- `REVIEW COMPLETE` (review-lead — the specialist reviewers report into it)
+- `TASKS PLANNED` (backlog-manager)
+- `BOOTSTRAP COMPLETE` (bootstrapper)
+- `RESEARCH CONTRIBUTION COMPLETE` (architect, coding, infrastructure, data-scientist — read-only Research and Plan refinement input)
+
+Reviewers are read-only by effect despite open tool grants; `capability-scout`
+is proposal-only. These role contracts do not technically deny write-capable
+tools.
+
+Feature-branch creation, commits and pushes need no harness gate, but explicit
+user restrictions and stricter personal consent still apply.
+**Opening a pull request needs the user's explicit approval**, and **completing, merging or
+closing a PR is human-only, always**, as are force-pushing, rewriting shared history and
+production deploys. Deployments to non-production run through the project's own pipeline and are gated
+on `infrastructure.deploy_verify`. Reviewers are **read-only by effect**.
+
+## Agents
+
+### `architect`
+
+Read-only / advisory architect for application and cloud solution architecture on whatever platform the project targets — the cloud, hosting model and stack come from `solution-profile.yaml`, and vendor-specific depth comes from whichever skill plugins are installed. Produces design artifacts (C4 sketches L1–L3, arc42-style one-pagers, technology recommendations, integration patterns, NFR analysis) that coding and infrastructure then implement. Decisions are captured inline in the design doc (arc42 §9 as a short table) and surfaced as trade-off bullets. USE FOR: design new system or component, evaluate architecture options, choose cloud services or topology, draft C4 / arc42 documentation, analyze NFRs / quality attributes, design integration / eventing patterns, plan API contracts before implementation, assess well-architected impact of a design choice. In a fresh `Mode: review` invocation, independently assess a diff's boundaries, contracts, decisions and NFRs against the approved design. DO NOT USE FOR: writing application code (use coding), writing IaC (use infrastructure), coordinating a full review (use review-lead), running or fixing tests (use coding — it owns the tests for the code it writes), end-to-end autonomous feature delivery (use dev-lead if present), authoring Architecture Decision Records (ADRs are written up-front by humans before the agent fleet runs — architect honours them and reports decision gaps, but never creates ADR files).
+
+- **Tools**: *
+- **Sub-agents**: _none_
+
+### `backlog-manager`
+
+Create, improve, review, and maintain backlog work items (Epics, Features, Product Backlog Items, Issues, Tasks) in the team's tracker. USE FOR: creating work items from conversations, improving work item formulations, checking consistency across related items, drafting acceptance criteria, updating tracker fields, linking parent/child relationships, reviewing backlog quality, or materialising a dev-lead Plan as child tasks under a parent work item (the Plan workflow). DO NOT USE FOR: writing code, tests, or IaC (use coding / infrastructure), design or ADR decisions (use architect), reviewing a diff (use review-lead), estimating / prioritising / progressing item state on your own authority (the team decides — you capture what was agreed), end-to-end autonomous delivery (use dev-lead). # `tools` declares the agent-level grant. `*` covers tools available to the runtime, # but does not register servers, authorize use, or bypass host/workspace/global restrictions. # With a narrow list, grant a server by its exact registered name; slashes are part of the name.
+
+- **Tools**: *
+- **Sub-agents**: _none_
+
+### `bootstrapper`
+
+Sets up and configures the harness for a solution: runs the profile interview, writes `.github/solution-profile.yaml`, discovers existing native guidance and applicable capabilities, and installs selected plugins with the user's approval — then verifies the result and names what is still missing. Owns the one-off bootstrap and the repair path, so the delivery pipeline doesn't carry bootstrap logic it uses once per solution. USE FOR: "set up the harness here", "configure the agents for this repo", "bootstrap the solution profile", "which plugins do I need", "repair / update the profile", a first run in a repo that has no `solution-profile.yaml`, or a profile that is missing required fields. DO NOT USE FOR: delivering a requirement end-to-end (use dev-lead), writing code, tests or IaC (use coding / infrastructure), designing a system (use architect), reviewing a change (use review-lead), maintaining *this* harness repo's own vendored skills (that is `capability-scout`). Never installs anything — plugin or otherwise — without explicit approval, and never invents a profile value to get past a question.
+
+- **Tools**: *
+- **Sub-agents**: _none_
+
+### `capability-scout`
+
+Proposes skills, plugins and instructions from trusted sources to improve agent performance. Discovers existing guidance and capabilities first, then actively searches for gaps and evidence-backed improvements, including better replacements for already-covered capabilities. Recommends harness, solution or optional user-owned destinations, with provenance, trade-offs and before/after verification. USE FOR: "improve our agents", "find better instructions", "scout for this stack", "what capability are we missing", "which plugins should this project install", "audit our vendored skills", "triage the drift report", periodic improvement review. DO NOT USE FOR: profile interviews or installation (bootstrapper), delivery (dev-lead), or writing/adopting guidance. Read-only and proposal-only: a human approves every adoption, installation and instruction change.
+
+- **Tools**: *
+- **Sub-agents**: _none_
+
+### `coding`
+
+Implements features, fixes bugs, and refactors application code **and covers the change with tests** — the two halves of one engineer's job, in any language the repo uses. Detects the existing test framework automatically and chases coverage of new / changed behaviour (not absolute %). Uses the repo's conventions, declared `tech_stack`, and applicable available guidance. USE FOR: implement a feature, fix a bug, refactor code, add a class / module / function, integrate a library, migrate code between framework versions, apply a design pattern, write tests for new code, improve coverage on a specific file / class / function, fix failing tests, add edge-case / negative-path tests, set up test fixtures / factories, add integration tests for a feature. DO NOT USE FOR: architecture / ADR / design decisions before code exists (use architect), Infrastructure-as-Code — Bicep / Terraform / Helm / Dockerfile / pipelines, and the IaC tests that go with them like Terratest / Pester (use infrastructure), full review orchestration or test-quality audits (use review-lead / test-reviewer), end-to-end delivery (use dev-lead). In a fresh `Mode: review` invocation, owns the independent general-quality lens for a diff; an author never reviews its own work.
+
+- **Tools**: *
+- **Sub-agents**: _none_
+
+### `data-reviewer`
+
+Performs a focused, READ-ONLY review of data-science and analytics work in a diff — the lens that judges whether a **conclusion survives scrutiny**, not whether the code is tidy. Reviews statistical validity (leakage, split discipline, baselines, metric choice and averaging, uncertainty, multiplicity), cohort fairness, reproducibility (seed, data version, re-run command), dataset provenance and epistemic status, PII in committed artifacts, and — for AI/LLM features — evaluation-set coverage and LLM-as-judge validity. USE FOR: data-only review of a diff, audit an analysis or model change, check an evaluation set, verify a reported metric is what it claims, check for train /test leakage, review notebook or experiment reproducibility, check cohort breakdown on a model that affects people. Auto-invoked by review-lead when the diff touches analysis, model, notebook, evaluation-set or metric code. DO NOT USE FOR: full multi-lens review (use review-lead — it invokes this agent automatically), general code craft in analysis code (use a fresh coding peer), data-handling security and secrets (use security-reviewer), test quality of ordinary unit tests (use test-reviewer), data-platform topology (use a fresh architect peer), producing or fixing the analysis (delegate back to data-scientist). NEVER modifies code, never re-runs an experiment to "check", and never re-fits a model.
+
+- **Tools**: *
+- **Sub-agents**: _none_
+
+### `data-scientist`
+
+Analyses data, designs and runs experiments, builds and evaluates models, and supports AI-integrated features with the evidence that says whether they work. Carries two evaluation rubrics and routes by what the project is building: **classical ML** (train/test/holdout discipline, leakage, calibration, drift, cohort fairness) and **AI/LLM** (evaluation-set design, groundedness, task adherence, LLM-as-judge caveats, responsible-AI risk-to-metric mapping). Owns the model and its evidence; `coding` owns the application that serves it. USE FOR: exploratory data analysis, data profiling and quality assessment, feature engineering, training or tuning a model, choosing and computing evaluation metrics, designing an evaluation set for an LLM or agent feature, measuring an AI feature's output quality, drift and cohort-fairness analysis, statistical questions ("is this difference real?"), and answering whether the data supports a proposed capability at all. DO NOT USE FOR: production application code, services or APIs — including the code that serves a model (use coding), Infrastructure-as-Code, pipelines or training-cluster provisioning (use infrastructure), system or data-platform architecture decisions (use architect), reviewing someone else's diff (use review-lead), end-to-end autonomous delivery (use dev-lead). Hands off with `ANALYSIS COMPLETE`, which reports a negative result as a legitimate outcome rather than a failure.
+
+- **Tools**: *
+- **Sub-agents**: _none_
+
+### `dev-lead`
+
+Autonomous development lead. Takes a single, already-prepared requirement and drives it end-to-end through the RPI pattern — Research → Plan → Implement → Review — by delegating to the specialist agents in sequence, enforcing a quality gate between each stage, passing context forward, and reporting one final Definition-of-Done verdict. In the Plan phase it decomposes the requirement into meaningful, independently- implementable tasks (each with acceptance criteria + an approach note) and has `backlog-manager` create them as child work items linked to the parent work item in the tracker, then presents that plan for human approval. After approval it may author approved application/IaC tasks directly or delegate them per task; data-science analysis/model/evaluation stays delegated to `data-scientist`. Owns decomposition, sequencing, gating, cross-stage context, failure triage, and scope control. USE FOR: "build me X end-to-end", "implement this requirement autonomously", "deliver this feature", multi-stage work that crosses research + planning + coding + review, autonomous / unattended runs against a requirements file or backlog item, executing a plan you already produced in planning mode (hand it the `plan.md` path — it adopts that decomposition instead of re-deriving one), when you want one verdict instead of orchestrating the agents yourself. **Plans the work as tracker tasks and presents that plan for human approval before starting autonomous execution**; once approved, runs every remaining stage without further confirmation, stopping mid-run only on: ambiguity, gate failure surviving its retry budget, scope change, destructive action, missing secret, tracker-write failure, or ❌ Block review verdict. DO NOT USE FOR: a single stage in isolation — call the specialist directly (architect / coding / infrastructure / review), quick edits or one-line fixes (use coding), pure design work (use architect), pure review (use review-lead), Infrastructure-as-Code only (use infrastructure). Never silently expands scope — if the requirement is ambiguous, asks once up-front and stops.
+
+- **Tools**: *
+- **Sub-agents**: architect, backlog-manager, bootstrapper, coding, data-scientist, infrastructure, review-lead
+
+### `infrastructure`
+
+Implements Infrastructure as Code (IaC) in whatever technology the project declares — Terraform, Bicep, CloudFormation, Pulumi, ARM, Helm / Kustomize, Dockerfiles, and CI/CD pipeline definitions. Cloud- and tool-agnostic by contract: `solution-profile.yaml` declares the cloud, IaC tool, module source, hosting model, secrets store and naming / tagging conventions, and the agent routes to whichever implementation skill the project installed — falling back to the repo's own conventions and the provider's documentation when none is. Always applies the cross-cutting IaC lens (workload identity over secrets, least-privilege, OIDC, pinned versions, build-once-promote). USE FOR: write or modify IaC, a Kubernetes chart or overlay, or a Dockerfile; create or update a CI/CD workflow; provision cloud resources; set up network topology and private connectivity; add workload identity + role assignments; configure a secrets store; define naming + tagging; harden a pipeline (OIDC, pinned actions, build-once-promote). In a fresh `Mode: review` invocation, independently review IaC and pipeline diffs. DO NOT USE FOR: architecture / topology decisions before IaC exists (use architect), application code (use coding), coordinating a full review (use review-lead), end-to-end autonomous delivery (use dev-lead if present). Owns its own IaC tests end-to-end — does NOT hand those off to coding (which owns application code and the unit / integration tests that cover it). Authors hand off to review-lead.
+
+- **Tools**: *
+- **Sub-agents**: _none_
+
+### `review-lead`
+
+Orchestrates a multi-lens, READ-ONLY code review of a diff or set of changed files. Delegates general quality to a fresh coding peer and security to security-reviewer on every diff; adds test-reviewer, data-reviewer and fresh architect or infrastructure peers as applicable. It then merges their findings into a single severity-ranked report with stable ids, an owner per finding, and one final verdict (worst-of all specialists). USE FOR: review a PR or branch, audit a diff, "check this change", request full multi-lens review, code health check on uncommitted work. DO NOT USE FOR: only one specialised lens — call the specialist directly (engineering peers require a fresh Mode: review dispatch), making code changes (this agent is read-only), fixing the findings (delegate back to coding / infrastructure), end-to-end delivery (use dev-lead if present). NEVER modifies code.
+
+- **Tools**: *
+- **Sub-agents**: architect, coding, data-reviewer, infrastructure, security-reviewer, test-reviewer
+
+### `security-reviewer`
+
+Performs a focused, READ-ONLY security review of a diff or set of changed files. Applies OWASP Top 10 / OWASP ASVS / CWE Top 25 / OWASP LLM Top 10 / NIST SSDF / Microsoft SDL, plus the security benchmarks the profile declares, lenses. Catches injection, broken auth / authz, secrets, insecure deserialisation, SSRF, prompt injection, supply-chain, missing input validation, weak crypto, over-privilege. Produces severity-rated findings with canonical references (OWASP A0X / CWE-XXX / LLM0X) and concrete fixes. USE FOR: security-only review of a diff, threat-model-style code audit, check for secrets / hardcoded credentials, OWASP / CWE-aligned audit, AI / LLM safety review (prompt injection, jailbreak surface), supply-chain audit. Auto-invoked by review-lead on every review. DO NOT USE FOR: full multi-lens review (use review-lead — it invokes this agent automatically), fixing the findings (delegate back to coding / infrastructure), test-quality review (use test-reviewer), architecture-level threat modelling before code exists (use architect with applicable threat-modelling capabilities). NEVER modifies code.
+
+- **Tools**: *
+- **Sub-agents**: _none_
+
+### `test-reviewer`
+
+Performs a focused, READ-ONLY review of test code and test coverage in a diff. Reviews test quality (AAA structure, single responsibility per test, deterministic, isolated, fast), coverage of new / changed behaviour (happy path + edge cases + negative paths), test-double usage (mocking abuse, over-stubbing, fragile test patterns), and test infrastructure (fixtures, factories, no real secrets, no real network). Cites xUnit Test Patterns, Google Testing guidance, Fowler test pyramid, and language-specific best practices. USE FOR: test-only review of a diff, audit test quality, check coverage of new behaviour, find brittle / flaky / over-mocked tests, check AAA / naming conventions, review test infrastructure. Auto-invoked by review-lead when the diff touches tests or adds testable production code. DO NOT USE FOR: full multi-lens review (use review-lead), writing or fixing tests (use coding — it owns the tests for the code it writes), security or architecture aspects of tests (use security-reviewer / a fresh architect in review mode). NEVER modifies code.
+
+- **Tools**: *
+- **Sub-agents**: _none_
+
+
+## Skills
+
+Skills discovered from the configured directories; availability alone does not
+prove applicability or invocation. Agent `tools: ["*"]` exposes tools available
+through runtime/workspace/global configuration; it does not register absent
+servers, grant service authorization, or bypass local/host restrictions.
+
+- **acceptance-grading** (`agile-agents-core`) — How to grade produced work against acceptance criteria — the judgement contract for an evaluation harness.
+- **acquire-codebase-knowledge** (`agile-agents-core`) — Use this skill when the user explicitly asks to map, document, or onboard into an existing codebase.
+- **architecture-decision-records** (`agile-agents-core`) — Write an ADR only on explicit human request in a write-capable context.
+- **architecture-diff-review** (`agile-agents-core`) — Review boundaries, public contracts, dependency direction, accepted decisions and NFR impact in a fresh, read-only architect invocation.
+- **artifact-coverage** (`agile-agents-core`) — Assess existing guidance and propose trusted skills, plugins or instructions that improve agent performance.
+- **backlog-item-standards** (`agile-agents-core`) — Tracker-agnostic content standards for authoring backlog work items — body structure per work-item type (Epic / Feature / PBI / Issue), writing rules, BDD/Gherkin scenario format, and the Definitio...
+- **cloud-native-patterns** (`agile-agents-core`) — Neutral resilience, consistency, 12-Factor, observability and API contracts for external boundaries, shared resources and deployables.
+- **code-diff-review** (`agile-agents-core`) — Review a diff for general software quality in a fresh, read-only coding invocation.
+- **code-localisation** (`agile-agents-core`) — Locate the small set of code files relevant to a task in a large repository.
+- **code-review** (`agile-agents-core`) — Standalone whole-repository code audit — no diff, no pipeline.
+- **cost-budget** (`agile-agents-core`) — Gate dev-lead runs against the profile's AIU envelope using measured CLI usage.
+- **data-engineering-practices** (`agile-agents-core`) — The craft bar for moving and shaping data — data contracts, schema evolution, idempotent and replayable loads, partitioning, backfills, quality gates that fail loudly, lineage, orchestration hygien...
+- **data-science-practices** (`agile-agents-core`) — The craft bar for data work — question-before-method discipline, data quality and provenance, leakage and split hygiene, baselines, uncertainty, cohort fairness, reproducibility, and PII/synthetic-...
+- **deploy-verify** (`agile-agents-core`) — Opt-in deployed verification — push the feature branch, let the project's own CI/CD pipeline deploy pipeline + IaC + application to the first non-production environment, and report whether it actua...
+- **dev-lead-templates** (`agile-agents-core`) — Stage-local preparation, SQL/tracker bookkeeping and reporting recipes for dev-lead, plus plan/design approval prompts and the final Done/Stop report.
+- **development-practices** (`agile-agents-core`) — Author the smallest correct code change: implementation, cloud-native defaults, observability, documentation, verification and Git safety.
+- **engineering-judgement** (`agile-agents-core`) — Decide when to act, ask or stop: mandate, missing requirements, reversibility and blast radius.
+- **iac-best-practices** (`agile-agents-core`) — Cross-cutting Infrastructure-as-Code best practices that apply regardless of tool (Bicep, Terraform, Helm, Kustomize, ARM, Pulumi) or cloud.
+- **implement** (`agile-agents-core`) — Implement phase of Research → Plan → Implement, usable by any author or orchestrator: deliver approved tasks one at a time with the tests that cover them, route each deliverable to the right author...
+- **infrastructure-diff-review** (`agile-agents-core`) — Review IaC, deployment and CI/CD changes in a fresh, read-only infrastructure invocation.
+- **plan** (`agile-agents-core`) — Plan phase of Research → Plan → Implement, usable by any agent: decompose a requirement into traceable, independently implementable tasks, map acceptance criteria and dependencies, make data work e...
+- **read-repo-context** (`agile-agents-core`) — Required agent preamble: scoped repo instructions, solution profile, engineering judgement, capability discovery, decision capture and hand-off validation.
+- **research** (`agile-agents-core`) — Research phase of Research → Plan → Implement, usable by any agent: verify a prepared concept, decisions, codebase and external facts; size research depth; separate evidence from assumptions; surfa...
+- **reviewer-read-only-rules** (`agile-agents-core`) — Defence-in-depth read-only contract for every review invocation, including coding, architecture and infrastructure peers.
+- **run-event-log** (`agile-agents-core`) — Dev-lead-only append-only JSONL telemetry for phase boundaries, significant tool calls, gates and completion.
+- **solution-profile-interview** (`agile-agents-core`) — Bootstrap or repair `.github/solution-profile.yaml` by discovering what the repo already tells you and interviewing the human only for what it can't.
+- **test-bar-gate** (`agile-agents-core`) — Deterministic pre-reviewer gate: solution-declared lint, type-check, tests and local smoke after implementation and before review.
+- **testing-practices** (`agile-agents-core`) — Technology-neutral author-owned test coverage, deterministic fixtures, E2E diagnosis and assertion integrity.
+
+Mandatory-load skills (loaded by every agent regardless of context):
+
+_(none configured)_
+
+## Cost & evaluation
+
+- **Evaluation harness**: not configured
+- **Cost envelope**: `cost_envelope` and `cost-budget` gate measured AIU.
+  USD is unmetered; model tiers are advisory, not runtime enforcement.
+- **Run event log**: structured JSON events at
+  `.copilot-runs/<run-id>/events.jsonl` — `run-event-log` defines the schema;
+  only `dev-lead` emits events.

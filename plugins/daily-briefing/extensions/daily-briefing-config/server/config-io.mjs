@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import path from "node:path";
+import { URL } from "node:url";
 
 export const MAX_BYTES = 256 * 1024;
 
@@ -19,6 +20,24 @@ export function digest(text) {
     return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
+function normalizePathInput(input) {
+    if (typeof input !== "string") return input;
+    const value = input.trim();
+    const quote = value[0];
+    return value.length >= 2 && (quote === '"' || quote === "'") && value.at(-1) === quote
+        ? value.slice(1, -1).trim() : value;
+}
+
+// Host-native path semantics in production; both standard path dialects can
+// be checked offline without Windows APIs or access to user DATA.
+export function localDataConfigPath(directory, paths = path) {
+    directory = normalizePathInput(directory);
+    if (typeof directory !== "string" || !paths.isAbsolute(directory) || /^(\\\\|\/\/)/.test(directory) ||
+        (paths.sep === "\\" && paths.parse(directory).root.length === 1))
+        throw new ConfigError("path_invalid", "Enter an absolute local DATA folder.");
+    return paths.join(directory, "config.json");
+}
+
 function isInside(child, parent) {
     const relative = path.relative(parent, child);
     return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
@@ -27,6 +46,7 @@ function isInside(child, parent) {
 // Accept only an absolute, local, non-symlinked path whose file name is config.json
 // and which is not inside the plugin. The parent directory must already exist.
 export async function resolveConfigPath(input, pluginRoot) {
+    input = normalizePathInput(input);
     if (typeof input !== "string" || !input.trim())
         throw new ConfigError("path_invalid", "configPath must be an absolute path to config.json.");
     if (/^(\\\\|\/\/)/.test(input))
@@ -112,12 +132,22 @@ export function validateConfig(value, schema) {
     const warnings = [];
     function walk(item, node, pointer) {
         if (node.type && !typeOk(item, node.type)) { errors.push(`${pointer || "/"}: expected ${node.type}`); return; }
+        if (node.oneOf && node.oneOf.filter(branch => validateConfig(item, branch).errors.length === 0).length !== 1)
+            errors.push(`${pointer}: must match exactly one supported shape`);
         if (node.enum && !node.enum.includes(item)) errors.push(`${pointer}: not an allowed value`);
         if (typeof item === "string") {
             if (item.length < (node.minLength ?? 0)) errors.push(`${pointer}: must not be empty`);
             if (node.pattern && !new RegExp(node.pattern).test(item)) errors.push(`${pointer}: does not match the required format`);
             if (node.format === "regex") {
                 try { new RegExp(item); } catch { errors.push(`${pointer}: not a valid regular expression`); }
+            }
+            if (node.format === "uri") {
+                try {
+                    const url = new URL(item);
+                    if (!/^https:\/\/[^/?#\\\s]+/.test(item) || !url.hostname || url.username || url.password ||
+                        item.split("/")[2].includes("@") || /[\s\\]/.test(item))
+                        throw new Error();
+                } catch { errors.push(`${pointer}: expected an absolute HTTPS URL without credentials`); }
             }
         }
         if (Number.isInteger(item) && node.minimum !== undefined && item < node.minimum)
@@ -126,11 +156,15 @@ export function validateConfig(value, schema) {
         if (typeOk(item, "object")) {
             const properties = node.properties ?? {};
             for (const name of node.required ?? []) if (!(name in item)) errors.push(`${pointer}/${name}: required`);
+            for (const [name, required] of Object.entries(node.dependentRequired ?? {}))
+                if (Object.hasOwn(item, name)) for (const key of required)
+                    if (!Object.hasOwn(item, key)) errors.push(`${pointer}/${key}: required`);
             for (const [name, child] of Object.entries(item)) {
                 const childPointer = `${pointer}/${escapePointer(name)}`;
                 if (node.propertyNames) walk(name, node.propertyNames, childPointer);
                 if (Object.hasOwn(properties, name)) walk(child, properties[name], childPointer);
                 else if (typeOk(node.additionalProperties, "object")) walk(child, node.additionalProperties, childPointer);
+                else if (node.additionalProperties === false) errors.push(`${childPointer}: unsupported property`);
                 else if (Object.keys(properties).length) warnings.push(`${childPointer}: unknown property (preserved, not supported)`);
             }
         }
@@ -144,7 +178,7 @@ export function leaves(schema, prefix = [], parentRequired = true, out = []) {
     for (const [name, node] of Object.entries(schema.properties ?? {})) {
         const keys = [...prefix, name];
         const required = parentRequired && (schema.required ?? []).includes(name);
-        if (node.type === "object" && node.properties) leaves(node, keys, required, out);
+        if (node.type === "object" && node.properties && !node["x-catalog-atomic"]) leaves(node, keys, required, out);
         else out.push({ keys, node, required });
     }
     return out;
@@ -164,6 +198,7 @@ export function describeFields(value, schema) {
         const found = lookup(value ?? {}, keys);
         return {
             keys, pointer: `/${keys.map(escapePointer).join("/")}`, type: node.type,
+            readonly: keys[0] === "onedrive_folder" || keys[0] === "onedrive_web_folder",
             enum: node.enum ?? null, description: node.description ?? "",
             required, hasDefault: Object.hasOwn(node, "default"), default: node.default ?? null,
             set: found.set, value: found.set ? found.value : null,
@@ -195,6 +230,8 @@ export function applyEdits(value, edits, schema) {
     const known = leaves(schema);
     const next = structuredClone(value ?? {});
     for (const edit of edits) {
+        if (["onedrive_folder", "onedrive_web_folder"].includes(edit?.keys?.[0]))
+            throw new ConfigError("readonly", "OneDrive URL and IDs are read-only. Use folder pairing, refresh or local links.");
         if (!edit || !Array.isArray(edit.keys) || !known.some((leaf) => sameKeys(leaf.keys, edit.keys)))
             throw new ConfigError("edit_invalid", "Only supported settings can be edited.");
         const parents = edit.keys.slice(0, -1);
@@ -207,7 +244,8 @@ export function applyEdits(value, edits, schema) {
                     throw new ConfigError("edit_invalid", "A parent setting is not an object; fix it in JSON first.");
                 current = current[key];
             }
-            current[last] = structuredClone(edit.value);
+            current[last] = edit.keys.length === 1 && last === "local_output_folder"
+                ? normalizePathInput(edit.value) : structuredClone(edit.value);
         } else if (edit.op === "unset") {
             let current = next;
             for (const key of parents) {
@@ -216,6 +254,10 @@ export function applyEdits(value, edits, schema) {
             }
             if (current) delete current[last];
         } else throw new ConfigError("edit_invalid", "Unknown edit operation.");
+    }
+    if (next.local_output_folder !== value?.local_output_folder) {
+        delete next.onedrive_folder;
+        delete next.onedrive_web_folder;
     }
     return next;
 }

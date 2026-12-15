@@ -1,0 +1,48 @@
+# Operational facts read with repository instructions before work.
+# Values override defaults, never safety. Missing required fields block Intake.
+# Omit unknown optional fields; never invent values.
+
+# ─── identity ─── REQUIRED: project_name, lifecycle_stage ─────────────────────
+identity:
+  project_name: "agentic-persona" # REQUIRED. Human-readable (e.g. "agile-agents").
+  lifecycle_stage: "poc"        # REQUIRED. poc | pilot | production | sunset
+
+# ─── documentation ─── REQUIRED: location ─────────────────────────────────────
+documentation:
+  location: "README.md"         # REQUIRED. In-repo path or external URL; only in-repo is writable.
+                                # For external platforms, emit the delta for human publication.
+
+# ─── backlog ─── REQUIRED: platform ───────────────────────────────────────────
+backlog:
+  platform: "none"     # REQUIRED. github-issues | ado-boards | jira | linear | none
+  create_tasks: false           # True requires parent story id; create pending-approval children
+                                # before human plan approval.
+
+# ─── tech_stack ─── REQUIRED: primary_languages, test_discipline ──────────────
+tech_stack:
+  primary_languages:            # REQUIRED. At least one entry.
+    # - { name: "csharp", version: "net9.0" }
+    # - { name: "python", version: "3.12" }
+    - name: "python"
+    - name: "javascript"
+    - name: "powershell"
+  test_discipline: "none"       # REQUIRED. tdd | bdd | test-after | none
+
+# Commands run from the repository root; Python and Git must be on PATH.
+# Evidence: root README.md and plugins/daily-briefing/README.md.
+quality_gates:
+  test_bar:
+    enabled: true
+    fail_fast: true
+    lint:
+      enabled: true
+      command: [git, diff, --check]
+    typecheck:
+      # No type checker is configured for this Python/JavaScript/PowerShell repository.
+      enabled: false
+    unit_test:
+      enabled: true
+      command: [python, -B, -m, unittest, discover, -s, plugins/daily-briefing/tests]
+    integration_test:
+      enabled: true
+      command: [node, --test, plugins/daily-briefing/extensions/daily-briefing-config/tests/config-canvas.test.mjs, plugins/daily-briefing/extensions/daily-briefing-config/tests/onedrive.test.mjs]

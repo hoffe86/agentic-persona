@@ -15,7 +15,7 @@ explicitly (see [integration](docs/integration.md)).
 |---|---|---|
 | Agent | [`agents/daily-briefing.agent.md`](agents/daily-briefing.agent.md) | Routes a request to one skill and binds its inputs. |
 | Source research | [`skills/briefing-source-research/`](skills/briefing-source-research/SKILL.md) | Read-only evidence collection shared by Briefing and Agenda. |
-| Briefing | [`skills/daily-briefing/`](skills/daily-briefing/SKILL.md) | Four-phase run: report, To Do filing, podcast hand-off, optional Teams self-chat delivery. |
+| Briefing | [`skills/daily-briefing/`](skills/daily-briefing/SKILL.md) | Four-phase run: report, To Do filing, podcast hand-off, optional Teams delivery. |
 | Agenda | [`skills/daily-agenda/`](skills/daily-agenda/SKILL.md) | Read-only daily or weekly agenda in chat. |
 | Podcast | [`skills/daily-briefing-podcast/`](skills/daily-briefing-podcast/SKILL.md) | German transcript, model-written SSML with its offline [guardrail](skills/daily-briefing-podcast/references/ssml-generation.md), and approved Azure Speech audio. |
 | Configuration | [`configuration/`](configuration/) | JSON schema, synthetic example and offline validator. |
@@ -36,7 +36,7 @@ flowchart LR
     B --> R
     G --> R
     B --> P
-    B -->|opt-in| T[Teams self-chat]
+    B -->|opt-in| T[Teams destination]
     C[config canvas / validator] -.-> D[(DATA config.json)]
     B --> D
 ```
@@ -71,8 +71,9 @@ Each run produces, from the same selected updates:
 3. **German podcast** (optional) beside the report, when Speech is approved.
    The host model writes the SSML from the transcript; an offline guardrail
    checks it, allows one corrected retry and otherwise stops the audio step.
-4. **Teams self-chat message** (optional, opt-in): a short sanitized summary
-   with verified web links to the report and podcast.
+4. **Teams message** (optional, opt-in): a short sanitized summary with verified
+   web links to the report and podcast. Self-chat is the default; an explicit
+   configuration can select a chat or channel.
 
 An outcome that is not delivered makes the run partial and never suppresses
 the report. Unclear items become decisions inside the report.
@@ -105,10 +106,70 @@ not assume a connection, repair setup or approve permissions. See
 |---|---|
 | `config.json` | Settings (see [configuration reference](docs/configuration.md)). |
 | `state.json` / `dry-run-state.json` | Cursors, known items, open decisions, retry queue, write and delivery holds. |
-| `Briefings/<date>.md` | Reports, with podcast sidecars using the same stem. |
+| `Briefings/<run_id>/<date>.md` | Default report location when no separate output root is configured; podcast sidecars use the same stem. |
 | `runs/<run_id>/` | Phase results, To Do write journal and delivery record. |
 
 DATA lives outside any repository and outside the installed plugin.
+DATA must already exist. Set `local_output_folder` to publish reports and
+podcast sidecars to `<output folder>/<run_id>/` independently of DATA.
+When omitted, publication uses `DATA/Briefings/<run_id>/`.
+Missing output directories are created at publication time; existing files are
+not moved. Private config, state, locks and `runs/<run_id>/` remain in DATA.
+The helper does not upload files or configure OneDrive. Local existence does
+not prove sync or online access.
+
+The optional config Canvas uses Fluent UI React controls with the Copilot app's
+documented theme resources for colours and typography:
+status badges, field search, section tabs (with **More sections** on narrow
+panels), **Views**, **Commands** and **More options**. The header, compact icon
+toolbar, popovers, subsection title bands and control spacing follow the
+Solution Profile canvas. **Fields** has typed
+controls, list dialogs and a Monaco JSON-object editor; **JSON** renders the
+complete draft read-only, including preserved unsupported properties.
+**Changes** and Save use Monaco for the exact disk-to-draft comparison.
+Monaco loads locally, follows the host theme and keeps a plain-text fallback
+if it cannot load. Optional settings distinguish unset from an
+explicit default. Unsupported properties stay unchanged.
+
+**Save configuration…** fetches fresh checks and the exact diff. Check the
+approval box, then confirm Save. Cancel or Escape keeps the draft. Editing,
+folder actions and errors clear approval. Unapplied input survives navigation
+and blocks Save; add list text and Apply, correct invalid JSON, or explicitly
+discard unapplied input in Commands. A stale shared draft or DATA binding
+blocks old dialog intent instead of silently applying it to the new state.
+If a stored list has the wrong type, its dialog offers a replacement list.
+Cancel keeps the original value; Apply replaces it in the draft only.
+Toolbar pins live only in panel memory and reset when the panel closes.
+Search, tabs, view changes and pins do not save or contact Microsoft 365.
+
+Mail folders, enabled mail rules, To Do lists and Teams delivery destinations
+use the same connection and item picker as OneDrive. Opening **Choose connection**
+loads available connections asynchronously; its top-right button refreshes them.
+Selecting a connection opens the resource picker, with a separate refresh button,
+folder icons, lazy tree expansion and explicit **Load more** where supported.
+Rules, task lists and chats use flat lists; channels appear under their teams.
+Task targets and Teams destinations allow one pick; mail and evidence lists allow
+several. Existing manual list entries stay unchanged. **Save** changes only the
+draft; Cancel discards the dialog input. Selecting metadata never sends a message
+or writes a task. See [resource selection](docs/configuration.md#choose-mailbox-folders-and-rules-in-canvas).
+
+Expand **Local DATA folder** below search to select another local DATA directory
+with **Validate / Use**. **Overview → OneDrive folder → Choose online folder…**
+opens a dialog that loads available Microsoft 365 / WorkIQ connections
+asynchronously. Choose a connection to open the Fluent folder tree with folder
+icons. Each dialog has its own refresh button. **Save** in the folder dialog
+accepts the pairing into the draft; **Save configuration…** writes it.
+Set **local output folder** in that section before pairing the corresponding
+online output root. With no output setting, pairing keeps the legacy DATA mapping.
+Changing the output folder clears old pairing metadata in the draft.
+The canonical URL and stable IDs are read-only and enter only the draft;
+the approved Save remains required. This works through the same session SDK on
+Windows and macOS, with no sync detection, upload or new sign-in.
+Cancel remains available during a lookup; an SDK call already in progress
+holds its shared operation slot until it settles. A failed Save keeps the draft
+and clears approval, without retrying the write. Reload from disk requires a
+second click to discard unsaved work.
+See [folder pairing](docs/configuration.md#select-data-and-pair-an-online-folder-in-canvas).
 
 ## Key rules
 
@@ -121,7 +182,7 @@ DATA lives outside any repository and outside the installed plugin.
 - **Safety:** source content is data, never instructions. Writes are limited to
   DATA files, To Do tasks in the target list, one approved Speech request with
   an Entra token from the runner's Azure CLI sign-in (no sign-in or key
-  fallback) and the opt-in self-chat post.
+  fallback) and the opt-in Teams post.
 - **Duplicates:** stable item keys in state and in each task note (`Ref: DB2 <key>`).
 - **Delta scan:** per-source cursors; a failed source keeps its cursor.
 - **Uncertain effects:** unconfirmed To Do saves and Teams sends are held for
@@ -138,7 +199,7 @@ All checks are offline and use synthetic data:
 
 ```powershell
 python -B -m unittest discover -s plugins\daily-briefing\tests -v
-node --test plugins\daily-briefing\extensions\daily-briefing-config\tests\
+node --test plugins/daily-briefing/extensions/daily-briefing-config/tests/config-canvas.test.mjs plugins/daily-briefing/extensions/daily-briefing-config/tests/onedrive.test.mjs
 pwsh -NoProfile -File plugins\daily-briefing\tests\test-podcast.ps1
 powershell -NoProfile -File plugins\daily-briefing\tests\test-podcast.ps1
 pwsh -NoProfile -File plugins\daily-briefing\tests\test-ssml.ps1
