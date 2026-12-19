@@ -32,7 +32,7 @@ const deferred = () => {
     return { promise, resolve };
 };
 async function fixture(t, options = {}) {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "db-mailbox-"));
+    const directory = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "db-mailbox-"));
     t.after(() => fs.rm(directory, { recursive: true, force: true }));
     const file = path.join(directory, "config.json");
     const config = structuredClone(options.config ?? example);
@@ -61,8 +61,7 @@ async function fixture(t, options = {}) {
         ...options.mcp,
     };
     const session = options.noSdk ? undefined : { rpc: { mcp } };
-    const binding = createBinding(store, { session, timeoutMs: options.timeoutMs, getStore: options.getStore,
-        pluginRoot: path.resolve(import.meta.dirname, "../../..") });
+    const binding = createBinding(store, { session, timeoutMs: options.timeoutMs });
     t.after(() => binding.close());
     let generation;
     const act = async (action, input = {}) => {
@@ -598,11 +597,10 @@ test("a OneDrive lease blocks mailbox lookups in another panel, including catalo
     await f.open();
 });
 
-for (const kind of ["close", "timeout", "rebind", "stale"]) {
+for (const kind of ["close", "timeout", "stale"]) {
     test(`mailbox ${kind} ignores late results and retains the shared lease until settlement`, async t => {
         const gate = deferred(), started = deferred();
-        let target;
-        const f = await fixture(t, { timeoutMs: kind === "timeout" ? 20 : 2000, getStore: async () => target,
+        const f = await fixture(t, { timeoutMs: kind === "timeout" ? 20 : 2000,
             fetch: () => { started.resolve(); return gate.promise; } });
         await f.open();
         const other = createBinding(f.store, { session: f.session });
@@ -614,17 +612,6 @@ for (const kind of ["close", "timeout", "rebind", "stale"]) {
         if (kind === "stale") {
             await f.store.mutate("edit", { version: 0, edits: [{ keys: ["timezone"], op: "set", value: "UTC" }] });
             gate.resolve(envelope({ value: [folder("late")] }));
-        }
-        if (kind === "rebind") {
-            const second = path.join(f.directory, "second");
-            await fs.mkdir(second);
-            const secondFile = path.join(second, "config.json");
-            await fs.writeFile(secondFile, serialize(example));
-            target = await createStore(secondFile, schema);
-            // Reuse the same binding so its active operation is cancelled by Use.
-            const local = await f.binding.action("validate-local", { ...rev(f.binding), directory: second });
-            await f.binding.action("use-local", { ...rev(f.binding), handle: local.local.handle });
-            assert.equal(f.binding.file, secondFile);
         }
         if (kind !== "stale") {
             await rejected;
@@ -858,9 +845,8 @@ test("a queued catalog Apply cannot cross a connection change", async t => {
     await assert.rejects(f.apply(view, [root(view).items[0].handle]), { code: "catalog_stale" });
 });
 
-test("stale revision tuples are rejected before catalog calls, and rebind invalidates old Apply handles", async t => {
-    let target;
-    const f = await fixture(t, { getStore: async () => target });
+test("stale revision tuples are rejected before catalog calls", async t => {
+    const f = await fixture(t);
     await f.open();
     const view = await f.act("browse");
     const calls = f.calls.length;
@@ -868,15 +854,6 @@ test("stale revision tuples are rejected before catalog calls, and rebind invali
     await assert.rejects(f.binding.mailboxAction("browse", { ...rev(f.binding), bindingRevision: "wrong", generation: view.generation }), { code: "selection_stale" });
     await assert.rejects(f.binding.mailboxAction("browse", { ...rev(f.binding), selectionRevision: -1, generation: view.generation }), { code: "selection_stale" });
     assert.equal(f.calls.length, calls);
-    const second = path.join(f.directory, "other-data");
-    await fs.mkdir(second);
-    const file = path.join(second, "config.json");
-    await fs.writeFile(file, serialize(example));
-    target = await createStore(file, schema);
-    const validated = await f.binding.action("validate-local", { ...rev(f.binding), directory: second });
-    await f.binding.action("use-local", { ...rev(f.binding), handle: validated.local.handle });
-    await assert.rejects(f.apply(view, [root(view).items[0].handle]), { code: "catalog_stale" });
-    assert.equal(target.snapshot().dirty, false);
     assert.equal(f.store.snapshot().dirty, false);
 });
 

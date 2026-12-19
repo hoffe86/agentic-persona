@@ -226,7 +226,8 @@ function Fields({ m, theme }) {
                 ? <SectionCard key={parent} id="folder-panel" headingId="folder-heading" title="OneDrive folder">
                     <div className="action-row"><Button id="choose-online-folder" aria-haspopup="dialog" aria-controls="folder-dialog"
                         disabled={m.busy || m.hasPending() || Boolean(m.state.parseError)} onClick={m.openFolders}>Choose online folder…</Button>
-                        <Button id="local-links" disabled={m.busy || m.hasPending()} onClick={m.localLinks}>Use local links (remove OneDrive binding in draft)</Button></div>
+                        <Button id="local-links" disabled={!m.state.hasOneDriveMetadata || m.busy || m.hasPending()} onClick={m.localLinks}>Remove OneDrive link</Button></div>
+                    <p>Use local file links instead. Teams delivery requires OneDrive web links.</p>
                     <p id="cloud-status" role="status">{m.state.cloudStatus ?? ""}</p>
                     <div id="folder-fields">{children.map(f => <FieldEditor key={f.pointer} m={m} field={f} theme={theme} />)}</div>
                 </SectionCard>
@@ -297,7 +298,6 @@ function Diff({ lines = [] }) {
 export function App({ m }) {
     useSyncExternalStore(m.subscribe, m.snapshot);
     const theme = useHostTheme();
-    const [dataOpen, setDataOpen] = useState([]);
     const [commandSearch, setCommandSearch] = useState("");
     const [viewsOpen, setViewsOpen] = useState(false);
     const [optionsOpen, setOptionsOpen] = useState(false);
@@ -327,9 +327,9 @@ export function App({ m }) {
         { id: "fields", label: "Fields", run: () => navigate("fields") },
         { id: "changes", label: "Changes", run: () => navigate("changes") },
         { id: "json", label: "JSON", run: () => navigate("json") },
+        { id: "defaults", label: "Create with defaults", run: m.openDefaults, disabled: m.draftBlocked() },
         { id: "preview", label: "Preview diff", run: () => { navigate("changes"); return m.run(m.preview); }, disabled: m.busy || Boolean(m.state?.parseError) },
         { id: "save", label: "Save configuration", run: m.openSave, disabled: m.saveDisabled() },
-        { id: "data", label: "Local DATA folder", run: () => { setDataOpen(["data"]); m.focusId = "data-directory"; m.emit(); } },
         { id: "folders", label: "OneDrive folder", run: () => { m.search = ""; m.tab = "general"; m.view = "fields"; m.focusId = "choose-online-folder"; m.emit(); } },
         { id: "reload", label: m.discardArmed ? "Discard unsaved changes?" : "Reload from disk", run: m.reload, disabled: m.busy },
         { id: "discard-input", label: "Discard unapplied input", run: () => { m.pending.clear(); m.clearPreview(); m.emit(); }, disabled: m.busy || !m.pending.size },
@@ -341,6 +341,7 @@ export function App({ m }) {
         <Link className="skip" href="#main">Skip to configuration</Link>
         <header><div className="eyebrow">DAILY BRIEFING / CONFIGURATION</div><h1>Daily Briefing configuration</h1>
             <p className="muted"><code>config.json</code> is the source of truth.</p>
+            <p id="data-location" className="muted">{s && <>Data folder: <code id="data-directory">{s.dataDirectory}</code></>}</p>
             <div id="summary" className="summary" aria-live="polite">{s && [s.exists ? "Existing configuration" : "New configuration",
                 s.dirty ? "Unsaved draft" : "Saved snapshot", `${s.errors.length} errors`, `${s.warnings.length} warnings`,
                 ...(m.hasPending() ? ["Unapplied input"] : [])]
@@ -370,7 +371,7 @@ export function App({ m }) {
                 <PopoverTrigger disableButtonEnhancement><Button id="options" className="toolbar-icon" aria-label="More options"
                     title="More options" icon={<Icon name="options" />} /></PopoverTrigger>
                 <PopoverSurface id="options-panel" className="options-panel" aria-label="More options" data-open={optionsOpen}>
-                    <div id="secondary-actions">{actions.filter(a => ["reload", "preview"].includes(a.id)).map(item =>
+                    <div id="secondary-actions">{actions.filter(a => ["defaults", "reload", "preview"].includes(a.id)).map(item =>
                         <Button key={item.id} id={item.id} disabled={Boolean(item.disabled)} onClick={() => { setOptionsOpen(false); return item.run(); }}>{item.label}</Button>)}</div>
                     <Accordion collapsible id="pin-settings" className="pin-settings"><AccordionItem value="pins"><AccordionHeader>Pin actions to toolbar</AccordionHeader><AccordionPanel collapseMotion={{ unmountOnExit: false }}>
                         <p>Pins last only while this panel is open. Save is always visible.</p>
@@ -385,21 +386,6 @@ export function App({ m }) {
             <div id="pinned" className="pinned action-row" role="group" aria-label="Pinned actions" hidden={!m.pins.size}>{actions.filter(a => m.pins.has(a.id)).map(action)}</div>
         </div><p id="save-hint" className="muted">Save opens fresh checks and the exact diff for approval.</p></div>
         <main id="main">
-            <Accordion id="data-panel" className="group data-group" collapsible openItems={dataOpen} onToggle={(_, data) => setDataOpen(data.openItems)}>
-                <AccordionItem value="data"><AccordionHeader className="data-heading">Local DATA folder</AccordionHeader><AccordionPanel className="data-body" collapseMotion={{ unmountOnExit: false }}>
-                    <section aria-label="Local DATA folder"><p id="file">{s?.file}</p>
-                        <Field label={{ children: "Absolute local DATA folder (Windows or macOS)", htmlFor: "data-directory" }}>
-                            <Input id="data-directory" value={m.localText} spellCheck={false} onChange={(_, data) => {
-                                m.localText = data.value; m.localHandle = null; m.localStatus = ""; m.emit();
-                            }} /></Field>
-                        <div className="action-row"><Button id="validate-local" disabled={!s || m.busy} onClick={m.validateLocal}>Validate</Button>
-                            <Button id="use-local" disabled={!m.localHandle || m.busy} onClick={() => m.useLocal()}>Use</Button>
-                            <Button id="discard-use-local" disabled={!m.localHandle || m.busy} onClick={() => m.useLocal("discard")}>Discard unsaved changes and use</Button></div>
-                        <p id="local-selection" role="status">{m.localStatus}</p>
-                        <p className="muted">To keep edits, Save configuration before Use. No files are copied or moved. Scheduled callers and OneDrive sync are not changed.</p>
-                    </section>
-                </AccordionPanel></AccordionItem>
-            </Accordion>
             <p className="notice">Edits stay in a session draft. Only an approved Save writes the file. This canvas never runs a briefing, agenda or podcast, creates tasks or sends Teams messages.</p>
             <section id="messages" role="status" aria-live="polite">{m.message && <p className="message">{m.message}</p>}</section>
             {!s && m.busy && <Spinner label="Loading configuration" />}
@@ -457,10 +443,21 @@ export function App({ m }) {
                 {m.list?.field.set && !Array.isArray(m.list.field.value) ? "Replace with list in draft" : "Apply to draft"}</Button></>}>
             <ListInput m={m} /><MetadataCatalog m={m} />
         </Modal>}
+        <Modal m={m} name="defaults" title="Apply defaults to this draft?" close={m.close} actions={<>
+            <Button id="cancel-defaults" onClick={m.close}>Cancel</Button>
+            <Button id="confirm-defaults" appearance="primary" disabled={m.draftBlocked()} onClick={m.applyDefaults}>Apply defaults</Button>
+        </>}>
+            <p><strong>{s?.exists ? "config.json already exists." : "This draft has unsaved changes."}</strong> Applying defaults
+                replaces scan, decision and retention settings, including unsaved edits. It switches to dry run and turns off
+                mention sweeps, podcasts, Speech approval and Teams delivery.</p>
+            <p>Your tenant, timezone, lists, exclusions, folder links and custom fields stay unchanged.
+                Only Save configuration writes the file.</p>
+        </Modal>
         <Modal m={m} name="save" title="Save configuration" close={m.closeSave} actions={<>
             <Button id="cancel-save" onClick={m.closeSave}>Cancel</Button>
             <Button id="confirm-save" className="primary-action" appearance="primary" disabled={m.confirmDisabled()} onClick={m.save}>Save configuration</Button></>}>
             <form id="save-form" onSubmit={event => { event.preventDefault(); m.save(); }}>
+                {s?.exists && <p id="overwrite-warning" className="notice">Saving will replace the existing config.json. A backup will be kept.</p>}
                 <h3>Configuration checks</h3><ul id="issues">{(m.issues.length ? m.issues : ["No issues found."]).map((text, i) => <li key={i}>{text}</li>)}</ul>
                 <h3>Changes from disk snapshot</h3><CodeEditor id="save-diff" label="Configuration diff to save" theme={theme}
                     value={m.saveText?.modified ?? ""} original={m.saveText?.original ?? ""}

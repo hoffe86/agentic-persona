@@ -2,11 +2,16 @@
 
 Goal: read the new data since the last successful run, reduce it to signals, and write `01-collect.json`. This phase only reads Microsoft 365. It does not create tasks.
 
-Gaps do not block: a missing field, a capped or cut-off result, a paging problem, a missing transcript or a failed call for one item is recorded in `coverage` and `errors` with `complete: false` for that source, and all other sources continue. Only these conditions make a run `blocked`: the To Do target list cannot be read, or no mail folder can be read at all.
+Gaps do not block: a missing field (except optional To Do date evidence), a capped or cut-off result, a paging problem, a missing transcript or a failed call for one item is recorded in `coverage` and `errors` with `complete: false` for that source, and all other sources continue. Only these conditions make a run `blocked`: the To Do target list cannot be read, or no mail folder can be read at all.
 
 ## 1. Start
 
-1. Read `config.json` and [the To Do UI contract](todo-browser.md). Read the state file of `config.mode` (see "Modes" in the shared rules) if it exists. If there is no state, this is the first run. Recover unresolved To Do write journals from earlier run folders as the UI contract defines; never replay their actions.
+1. Read `config.json` and the state file for `config.mode` (see "Modes" in
+   the shared rules). No state means first run. Load the complete
+   [To Do UI contract](todo-browser.md) unless current and in context for this run.
+   Reload after compaction or context loss; a summary is not sufficient.
+   Recover unresolved To Do write journals from earlier run folders as the
+   contract defines; never replay their actions.
 2. Resume after a compaction: continue an existing run only when all of these are true: you remember from this conversation that you started phase 1 of it; `current-run.json` and `lock.json` have the same `run_id`; the `run_id` is from today; `current-run.json` has `"phase1_done": false`. Then keep the block files that exist in `collect/` and make only the missing blocks. Else, continue with step 3.
 3. If `lock.json` exists and its `started` time is less than 3 hours ago, output `BLOCKED phase 1: another run is active since <time>` and stop.
 4. `run_id` = today as `YYYY-MM-DD`. If `runs/<run_id>` exists, use `<YYYY-MM-DD>-<HHmmss>`. Make `runs/<run_id>/collect/`.
@@ -34,24 +39,28 @@ Do not apply the answers here. Save `collect/decisions.json`.
 ## 4. Block: To Do
 
 1. Prefer the installed To Do desktop app through supported computer-use tools,
-   otherwise the browser plugin or Playwright UI tools, exactly as
-   [todo-browser.md](todo-browser.md) defines. Automatically select an existing
+   otherwise the browser plugin or Playwright UI tools, as the UI contract
+   defines. Automatically select an existing
    exact matching account before the baseline, then verify the To Do UI account
    against the exact signed-in WorkIQ account, without requiring tenant proof.
    Do not use WorkIQ To Do tools.
 2. Discover all list names in the UI. Run `todo_ui.py resolve-lists` with the
-   actual config and observed inventory as [todo-browser.md](todo-browser.md)
-   defines. Keep `todo_config`, `observed_lists` and `list_resolution`.
+   actual config and observed inventory as the UI contract defines.
+   Keep `todo_config`, `observed_lists` and `list_resolution`.
    Require one strict exact ordinary target list. Read its open and completed
    tasks and open tasks in uniquely resolved evidence lists, retaining actual
    observed names in tasks, `evidence_lists` and coverage. Unresolved lists
    remain gaps; an LLM suggestion is briefing-only and never authorizes reads or writes.
 3. Read task details and full notes; retain the normalized fields, stable UI
    locators, selected `ui_surface`, and per-list/status completeness evidence from the UI contract.
-   Require a matched `detail_title` and explicit `due_verified` evidence.
+   Require a matched `detail_title`. For open tasks, read only immediately
+   visible dates. Record unreadable dates as unknown (`due_verified: false`,
+   omit `due`), not `due: null`. Skip date checks for completed tasks.
+   Never open a date picker. Missing date evidence alone never affects
+   `details_read`, coverage or run health.
    Checkpoint full task records in batches, not only counts; resume traversal
    from retained stable identities after errors.
-   Record unknown/omitted details and incomplete virtualized sections as gaps,
+   Record missing required details and incomplete virtualized sections as gaps,
    never as empty results. Both modes use read-only UI gestures here.
 4. Check `Ref: DB2` keys and stable UI locators. Do not translate old connector
    IDs or fabricate IDs from row positions. Without a stable task locator,

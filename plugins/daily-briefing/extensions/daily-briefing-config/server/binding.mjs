@@ -1,6 +1,5 @@
-import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { ConfigError, resolveConfigPath, localDataConfigPath } from "./config-io.mjs";
+import { ConfigError } from "./config-io.mjs";
 import { createOneDrive } from "../services/onedrive.mjs";
 import { createMailbox } from "../services/mailbox.mjs";
 import { listTenants } from "../services/tenants.mjs";
@@ -10,11 +9,9 @@ import { listTenants } from "../services/tenants.mjs";
 // until SDK settlement; remove settled entries rather than retain DATA paths.
 const active = new Map();
 
-export function createBinding(initialStore, { session, pluginRoot, getStore, timeoutMs = 60_000 } = {}) {
-    let store = initialStore;
-    let bindingRevision = randomUUID();
+export function createBinding(store, { session, timeoutMs = 60_000 } = {}) {
+    const bindingRevision = randomUUID();
     let selectionRevision = 0;
-    let local;
     let closed = false;
     let operation;
     let mailboxLookup;
@@ -35,9 +32,10 @@ export function createBinding(initialStore, { session, pluginRoot, getStore, tim
         cloud.reset();
         mailbox.reset();
     }
+    const withState = result => ({ ...result, bindingRevision, selectionRevision, cloudStatus });
     function snapshot() {
         sync();
-        return { ...store.snapshot(), bindingRevision, selectionRevision, cloudStatus };
+        return withState(store.snapshot());
     }
     function catalogBase() {
         const { version, hash, dataDirectory } = store.snapshot();
@@ -52,11 +50,9 @@ export function createBinding(initialStore, { session, pluginRoot, getStore, tim
     }
     async function lookup(input, task, { updateCloudStatus = false } = {}) {
         checkInput(input);
-        const owner = store;
-        const key = owner.snapshot().file;
+        const key = store.snapshot().file;
         if (active.has(key)) throw new ConfigError("metadata_busy", "A metadata operation is still active for this DATA folder.", 409);
-        const revision = bindingRevision;
-        const version = owner.snapshot().version;
+        const version = store.snapshot().version;
         const selection = selectionRevision;
         let cancelled = false;
         let rejectCancel;
@@ -66,7 +62,7 @@ export function createBinding(initialStore, { session, pluginRoot, getStore, tim
             rejectCancel(new ConfigError("metadata_cancelled", "Metadata lookup cancelled. Nothing was saved.", 409));
         };
         const check = () => {
-            if (cancelled || closed || revision !== bindingRevision || version !== owner.snapshot().version || selection !== selectionRevision) stale();
+            if (cancelled || closed || version !== store.snapshot().version || selection !== selectionRevision) stale();
         };
         const lease = { cancel };
         operation = lease;
@@ -88,7 +84,7 @@ export function createBinding(initialStore, { session, pluginRoot, getStore, tim
             check();
             return result;
         } catch (error) {
-            if (updateCloudStatus && revision === bindingRevision && selection === selectionRevision)
+            if (updateCloudStatus && selection === selectionRevision)
                 cloudStatus = "Failed / not refreshed. Saved configuration is unchanged.";
             throw error;
         } finally { clearTimeout(timer); }
@@ -102,28 +98,24 @@ export function createBinding(initialStore, { session, pluginRoot, getStore, tim
             checkInput(input);
             if (input.catalog !== undefined) {
                 if (action !== "edit") stale();
-                const owner = store;
-                const result = await owner.setCatalogList(input, () => mailbox.resolve(input), () => {
+                const result = await store.setCatalogList(input, () => mailbox.resolve(input), () => {
                     checkInput(input);
                     mailbox.check(mailbox.assert(input.catalog.generation), catalogBase());
-                    if (active.has(owner.snapshot().file)) throw new ConfigError("metadata_busy", "Wait for the active metadata operation before applying.", 409);
+                    if (active.has(store.snapshot().file)) throw new ConfigError("metadata_busy", "Wait for the active metadata operation before applying.", 409);
                 });
-                if (store !== owner) stale();
                 invalidate();
                 observedVersion = result.version;
                 cloudStatus = "Draft changed / not refreshed. Choose the connection again.";
-                return { ...result, bindingRevision, selectionRevision, cloudStatus };
+                return withState(result);
             }
             if (action !== "preview") invalidate();
-            const owner = store;
             const expected = { ...input, selectionRevision };
-            const result = await owner.mutate(action, input, () => checkInput(expected));
-            if (store !== owner) stale();
+            const result = await store.mutate(action, input, () => checkInput(expected));
             observedVersion = result.version;
             if (action !== "preview")
                 cloudStatus = action === "save" ? "Saved. Stored URLs do not prove sync or access; refresh explicitly when needed." :
                     "Draft changed / not refreshed. Choose the connection again.";
-            return { ...result, bindingRevision, selectionRevision, cloudStatus };
+            return withState(result);
         },
         // Tenant lookup is metadata only: it never changes DATA, the draft or revisions.
         async tenantAction(action, input) {
@@ -182,35 +174,7 @@ export function createBinding(initialStore, { session, pluginRoot, getStore, tim
             checkInput(input);
             if (action === "cancel" || action === "cancel-online") {
                 invalidate();
-                if (action === "cancel") local = undefined;
                 cloudStatus = "Cancelled / not refreshed.";
-                return snapshot();
-            }
-            if (action === "validate-local") {
-                const file = await resolveConfigPath(localDataConfigPath(input.directory), pluginRoot);
-                checkInput(input);
-                local = { handle: randomUUID(), file };
-                return { ...snapshot(), local: { handle: local.handle, directory: path.dirname(file) } };
-            }
-            if (action === "use-local") {
-                if (!local || input.handle !== local.handle) stale();
-                if (store.snapshot().dirty && input.dirtyChoice !== "discard")
-                    throw new ConfigError("dirty_draft", "Preview and Save first, or explicitly Discard and use; Cancel keeps this binding.", 409);
-                if (typeof getStore !== "function") throw new ConfigError("rebind_unavailable", "DATA rebinding is unavailable.");
-                const next = await getStore(local.file);
-                checkInput(input);
-                // Discard the old shared draft only with an explicit choice.
-                if (store.snapshot().dirty) {
-                    const discarded = await store.mutate("discard", input, () => checkInput(input));
-                    observedVersion = discarded.version;
-                    checkInput({ ...input, version: discarded.version });
-                }
-                invalidate();
-                store = next;
-                observedVersion = store.snapshot().version;
-                bindingRevision = randomUUID();
-                local = undefined;
-                cloudStatus = "Not refreshed. Existing configuration loaded; nothing copied or moved.";
                 return snapshot();
             }
             if (action === "local-links") {

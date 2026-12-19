@@ -19,7 +19,7 @@ const rev = binding => {
     return { version, bindingRevision, selectionRevision };
 };
 async function fixture(t, fetchMetadata) {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "db-resource-catalog-"));
+    const directory = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "db-resource-catalog-"));
     t.after(() => fs.rm(directory, { recursive: true, force: true }));
     const file = path.join(directory, "config.json");
     const config = { ...structuredClone(example), unknownSynthetic: { retained: true } };

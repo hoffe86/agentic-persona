@@ -11,7 +11,7 @@ param(
 $ErrorActionPreference = "Stop"
 $publicationScripts = Join-Path (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "daily-briefing") "scripts"
 . (Join-Path $publicationScripts "publication-paths.ps1")
-$data = Assert-BriefingLocalPath $DataPath
+$data = Assert-BriefingDataPath $DataPath
 $briefing = Assert-BriefingLocalPath $BriefingPath
 $currentRunPath = Assert-BriefingLocalPath (Join-Path $data "current-run.json")
 $run = Get-Content -LiteralPath $currentRunPath -Raw -Encoding UTF8 | ConvertFrom-Json

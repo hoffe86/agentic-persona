@@ -28,7 +28,7 @@ const routes = {
     "": { handler: "mutate", actions: ["edit", "discard", "preview", "save"] },
     mailbox: { handler: "mailboxAction", actions: ["open", "connections", "connect", "browse", "more", "cancel"] },
     tenants: { handler: "tenantAction", actions: ["list", "cancel"] },
-    folders: { handler: "action", actions: ["validate-local", "use-local", "connections", "roots", "children", "select",
+    folders: { handler: "action", actions: ["connections", "roots", "children", "select",
         "confirm", "refresh", "local-links", "cancel", "cancel-online"] },
 };
 
@@ -54,6 +54,8 @@ export async function createStore(file, schema) {
         const validation = draft ? validateConfig(draft, schema) : { errors: [], warnings: [] };
         return {
             file, dataDirectory: path.dirname(file), exists: disk.exists, version, parseError: disk.parseError,
+            hasOneDriveMetadata: draft !== null &&
+                (Object.hasOwn(draft, "onedrive_folder") || Object.hasOwn(draft, "onedrive_web_folder")),
             fields: draft ? describeFields(draft, schema) : [],
             unknown: draft ? unknownPointers(draft, schema) : [],
             errors: validation.errors, warnings: validation.warnings,
@@ -67,6 +69,7 @@ export async function createStore(file, schema) {
             if (!input || input.version !== version)
                 throw new ConfigError("draft_conflict", "Another view changed this draft. Reload before editing.", 409);
             guard?.();
+            let saveWarning;
             if (operation === "metadata") {
                 reviewed = null;
                 if (!draft) throw new ConfigError("parse_error", "Fix the JSON file first, then reload.", 409);
@@ -106,13 +109,16 @@ export async function createStore(file, schema) {
                 const { errors } = validateConfig(draft, schema);
                 if (errors.length) throw new ConfigError("invalid", "Resolve validation errors before saving.", 422);
                 const saved = await saveConfig(file, text, disk.exists ? disk.revision : null);
+                saveWarning = saved.warning;
                 lastBackup = saved.backup;
                 disk = await readConfig(file);
                 draft = structuredClone(disk.value);
                 reviewed = null;
             } else throw new ConfigError("not_found", "Unknown operation.", 404);
             version += 1;
-            return snapshot();
+            const state = snapshot();
+            if (saveWarning) state.warnings.push(saveWarning);
+            return state;
         });
         queue = task.then(() => undefined, () => undefined);
         return task;

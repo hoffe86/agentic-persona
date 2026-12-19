@@ -3,7 +3,8 @@
 import copy
 import importlib.util
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
+import re
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,20 @@ def task():
         "saved": True,
         "reopened": True,
     }
+
+
+def task_without_date_evidence():
+    item = task()
+    del item["due"], item["due_verified"]
+    return item
+
+
+def completed_tasks(count):
+    return [
+        {**task(), "status": "completed", "id": f"ref:synthetic:{i}",
+         "ref": f"synthetic:{i}", "note": f"Ref: DB2 synthetic:{i}"}
+        for i in range(count)
+    ]
 
 
 def baseline(tasks=None):
@@ -175,6 +190,17 @@ class ListResolutionTests(unittest.TestCase):
         snapshot["coverage"][-1]["list"] = "Flagged email"
         self.assertEqual(UI.preflight(snapshot)["reason"], "baseline_incomplete")
 
+    def test_unreadable_evidence_list_date_does_not_block_creation(self):
+        snapshot = self.evidence_baseline()
+        item = snapshot["tasks"][0]
+        del item["due"]
+        item["due_verified"] = False
+        result = UI.preflight(snapshot)
+        self.assertTrue(result["allowed"])
+        self.assertEqual(result["capacity"], 49)
+        item["details_read"] = False
+        self.assertEqual(UI.preflight(snapshot)["reason"], "task_details_unverified")
+
     def test_preflight_recomputes_and_blocks_missing_ambiguous_or_relabelled_lists(self):
         for change, reason in (
             (lambda s: s["todo_config"].pop("evidence_list_aliases"), "evidence_list_unresolved"),
@@ -225,6 +251,70 @@ class ListResolutionTests(unittest.TestCase):
         self.assertTrue(json.loads(result.stdout)["allowed"])
         self.assertEqual(json.loads(result.stdout)["evidence_lists"][0]["name"], "Flagged Emails")
 
+    def resolve_in_memory(self, todo, observed, script=SCRIPT):
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [sys.executable, "-B", str(script), "resolve-lists", "-"],
+                input=json.dumps({"todo": todo, "observed_lists": observed}, ensure_ascii=False),
+                cwd=directory, capture_output=True, encoding="utf-8",
+            )
+            self.assertEqual(list(Path(directory).iterdir()), [])
+            return result
+
+    def test_documented_resolver_runs_from_both_read_only_skill_bases(self):
+        contract = (RULES / "todo-browser.md").read_text(encoding="utf-8")
+        command = re.search(r'`python -B "(<SKILL>[^"]+)" resolve-lists -`', contract)
+        self.assertIsNotNone(command)
+        template = command[1]
+        self.assertEqual(PurePosixPath(template).parts, PureWindowsPath(template).parts)
+        for caller in ("briefing-source-research", "daily-agenda"):
+            with self.subTest(caller=caller):
+                script = Path(template.replace("<SKILL>", str(PLUGIN / "skills" / caller)))
+                self.assertEqual(script.resolve(), SCRIPT)
+                result = self.resolve_in_memory(self.todo, ["Tasks", "Flagged Emails"], script)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(json.loads(result.stdout)["allowed"])
+
+    def test_read_only_cli_resolves_request_names_without_config_or_inventory_files(self):
+        target_only = {"target_list": "Tâches", "evidence_lists": []}
+        for todo, observed in (
+            (target_only, ["Tâches"]),
+            (target_only, ["tâches"]),
+            (self.todo, ["Tasks", " Flagged Emails "]),
+            (self.todo, ["Tasks", "Flagged email", "Flagged email"]),
+        ):
+            with self.subTest(observed=observed):
+                result = self.resolve_in_memory(todo, observed)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout), UI.resolve_lists(todo, observed))
+
+    def test_read_only_cli_never_guesses_missing_selections(self):
+        for todo in ({"target_list": "Private"}, {"evidence_lists": []}):
+            with self.subTest(todo=todo):
+                result = self.resolve_in_memory(todo, ["Private"])
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn("Private", result.stderr)
+
+    def test_cli_rejects_mixing_stdin_and_files_in_either_order(self):
+        payload = json.dumps({"todo": self.todo, "observed_lists": ["Tasks", "Flagged Emails"]})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # Even a literal file named "-" would resolve successfully if treated as inventory.
+            (root / "-").write_text(payload, encoding="utf-8")
+            (root / "lists.json").write_text(payload, encoding="utf-8")
+            for args in (("-", "lists.json"), ("lists.json", "-")):
+                with self.subTest(args=args):
+                    result = subprocess.run(
+                        [sys.executable, "-B", str(SCRIPT), "resolve-lists", *args],
+                        input=payload, cwd=root, capture_output=True, encoding="utf-8",
+                    )
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("resolve-lists - takes one JSON object on stdin", result.stderr)
+                    self.assertEqual({p.name: p.read_text(encoding="utf-8") for p in root.iterdir()},
+                                     {"-": payload, "lists.json": payload})
+
 
 class EvidenceTests(unittest.TestCase):
     def test_dry_run_mode_mismatch_and_unverified_identity_never_allow_writes(self):
@@ -271,14 +361,12 @@ class EvidenceTests(unittest.TestCase):
 
     def test_unknown_details_and_duplicate_identity_block(self):
         for change in (
-            lambda t: t.pop("due"),
             lambda t: t.pop("note"),
             lambda t: t.update(details_read=False),
             lambda t: t.update(id=None),
             lambda t: t.update(id="old-connector-id"),
             lambda t: t.update(ref=None),
             lambda t: t.update(importance=None),
-            lambda t: t.update(due="2026-02-31"),
         ):
             item = task()
             change(item)
@@ -300,25 +388,30 @@ class EvidenceTests(unittest.TestCase):
         del item["detail_title"]
         self.assertFalse(UI.preflight(baseline([item]))["allowed"])
 
-    def test_due_date_needs_explicit_verification_even_when_null_or_absolute(self):
-        for due in (None, "2026-12-10"):
-            with self.subTest(due=due):
-                item = {**task(), "due": due}
-                self.assertTrue(UI.preflight(baseline([item]))["allowed"])
-                for verification in (False, None, "true", 1):
-                    item["due_verified"] = verification
-                    self.assertFalse(UI.preflight(baseline([item]))["allowed"])
-                del item["due_verified"]
-                self.assertFalse(UI.preflight(baseline([item]))["allowed"])
-        for due in ("tomorrow", "Thu, December 10", "2026-02-31"):
-            self.assertFalse(UI.preflight(baseline([{**task(), "due": due}]))["allowed"])
+    def test_open_task_dates_are_optional_for_preflight(self):
+        for fields in (
+            {}, {"due_verified": False}, {"due": None, "due_verified": True},
+            {"due": None, "due_verified": False}, {"due": "2026-12-10", "due_verified": False},
+            {"due": "tomorrow", "due_verified": False}, {"due": "Thu, December 10"},
+            {"due": "2026-02-31", "due_verified": True},
+        ):
+            with self.subTest(fields=fields):
+                item = {**task_without_date_evidence(), **fields}
+                result = UI.preflight(baseline([item]))
+                self.assertTrue(result["allowed"])
+                self.assertEqual(result["capacity"], 48)
+
+    def test_preflight_accepts_96_completed_tasks_with_36_unverified_dates(self):
+        tasks = completed_tasks(96)
+        for item in tasks[:36]:
+            del item["due"]
+            item["due_verified"] = False
+        result = UI.preflight(baseline(tasks))
+        self.assertTrue(result["allowed"])
+        self.assertEqual(result["capacity"], 49)
 
     def test_completed_total_requires_every_task_detail_not_only_rows(self):
-        tasks = [
-            {**task(), "status": "completed", "id": f"ref:synthetic:{i}",
-             "ref": f"synthetic:{i}", "note": f"Ref: DB2 synthetic:{i}"}
-            for i in range(94)
-        ]
+        tasks = completed_tasks(94)
         self.assertTrue(UI.preflight(baseline(tasks))["allowed"])
         snapshot = baseline(tasks[:27])
         snapshot["coverage"][1]["total"] = 94
@@ -328,13 +421,12 @@ class EvidenceTests(unittest.TestCase):
             item["details_read"] = False
         self.assertEqual(UI.preflight(snapshot)["reason"], "task_details_unverified")
 
-    def test_saved_and_completed_verification_reject_stale_panes_and_unknown_dates(self):
+    def test_saved_and_completed_verification_reject_stale_panes(self):
         action = {"decision_id": "D-synthetic", "user_confirmed": True,
                   "task_list": "Synthetic target", "task_ref": candidate()["key"]}
-        for field, value in (("detail_title", "Previous task"), ("detail_title", None),
-                             ("due_verified", False), ("due_verified", None)):
-            with self.subTest(field=field, value=value):
-                observed = {**baseline(), "task": {**task(), field: value},
+        for title in ("Previous task", None):
+            with self.subTest(detail_title=title):
+                observed = {**baseline(), "task": {**task(), "detail_title": title},
                             "match_count": 1}
                 self.assertFalse(UI.verify(candidate(), observed)["verified"])
                 observed["task"]["status"] = "completed"
@@ -342,6 +434,57 @@ class EvidenceTests(unittest.TestCase):
                 snapshot = baseline([observed["task"]])
                 self.assertEqual(UI.reconcile(candidate(), snapshot)["outcome"], "uncertain")
                 self.assertFalse(UI.reconcile(candidate(), snapshot)["retry_allowed"])
+
+    def test_creation_without_a_deadline_ignores_saved_date_evidence(self):
+        plain = candidate()
+        del plain["due"]
+        observed = {**baseline(), "task": task_without_date_evidence(), "match_count": 1}
+        self.assertTrue(UI.verify(plain, observed)["verified"])
+        plain["due"] = None
+        self.assertTrue(UI.verify(plain, observed)["verified"])
+        observed["task"] = task()
+        self.assertTrue(UI.verify(plain, observed)["verified"])
+        self.assertEqual(observed["task"], task())
+        observed["task"]["saved"] = False
+        self.assertFalse(UI.verify(plain, observed)["verified"])
+
+    def test_undated_creation_still_requires_exact_saved_fields(self):
+        plain = candidate()
+        del plain["due"]
+
+        def assert_mismatch(field, **changes):
+            saved = {**task_without_date_evidence(), **changes}
+            observed = {**baseline(), "task": saved, "match_count": 1}
+            expected = {"verified": False, "differences": [field]}
+            with self.subTest(field=field, due="omitted"):
+                self.assertEqual(UI.verify(plain, observed), expected)
+            with self.subTest(field=field, due=None):
+                self.assertEqual(UI.verify({**plain, "due": None}, observed), expected)
+
+        assert_mismatch("title", title="Another title", detail_title="Another title")
+        assert_mismatch("note", note="Changed body\nRef: DB2 " + plain["key"])
+        assert_mismatch("importance", importance="normal")
+
+    def test_requested_deadline_requires_verified_exact_saved_date(self):
+        requested = candidate()
+        due = requested["due"]
+        for fields in (
+            {"due_verified": True}, {"due": "2026-12-11", "due_verified": True},
+            {"due": due}, {"due": due, "due_verified": False},
+            {"due": due, "due_verified": None}, {"due": due, "due_verified": "true"},
+            {"due": due, "due_verified": 1},
+        ):
+            with self.subTest(fields=fields):
+                saved = {**task_without_date_evidence(), **fields}
+                observed = {**baseline(), "task": saved, "match_count": 1}
+                self.assertEqual(UI.verify(requested, observed),
+                                 {"verified": False, "differences": ["due"]})
+
+    def test_invalid_requested_deadline_cannot_match_even_if_saved(self):
+        for due in ("", False, "tomorrow", "Thu, December 10", "2026-02-31"):
+            with self.subTest(due=due):
+                observed = {**baseline(), "task": {**task(), "due": due}, "match_count": 1}
+                self.assertFalse(UI.verify({**candidate(), "due": due}, observed)["verified"])
 
     def test_saved_full_fields_not_just_toast_or_ref(self):
         observed = {**baseline(), "task": task(), "match_count": 1}
@@ -368,6 +511,8 @@ class EvidenceTests(unittest.TestCase):
                   "task_list": "Synthetic target", "task_ref": candidate()["key"]}
         observed = {**baseline(), "task": {**task(), "status": "completed"}, "match_count": 1}
         self.assertTrue(UI.verify_completion(action, observed)["verified"])
+        observed["task"] = {**task_without_date_evidence(), "status": "completed"}
+        self.assertTrue(UI.verify_completion(action, observed)["verified"])
         for field, value in (("user_confirmed", False), ("task_ref", None),
                              ("task_list", "Evidence list")):
             changed = {**action, field: value}
@@ -378,6 +523,14 @@ class EvidenceTests(unittest.TestCase):
             self.assertFalse(UI.verify_completion(action, changed)["verified"])
         observed["match_count"] = 2
         self.assertFalse(UI.verify_completion(action, observed)["verified"])
+
+    def test_reconciliation_requires_date_proof_only_for_a_requested_deadline(self):
+        saved = {**task_without_date_evidence(), "due_verified": False, "status": "completed"}
+        snapshot = baseline([saved])
+        self.assertEqual(UI.reconcile({**candidate(), "due": None}, snapshot),
+                         {"outcome": "created_after_uncertain", "retry_allowed": False})
+        self.assertEqual(UI.reconcile(candidate(), snapshot),
+                         {"outcome": "needs_review", "retry_allowed": False})
 
     def test_uncertain_saves_never_allow_replay(self):
         self.assertEqual(UI.reconcile(candidate(), baseline([]))["outcome"], "uncertain")
@@ -410,6 +563,18 @@ class EvidenceTests(unittest.TestCase):
 
 
 class ContractTests(unittest.TestCase):
+    def test_read_only_consumers_use_request_selections_not_run_files(self):
+        skills = PLUGIN / "skills"
+        agenda = (skills / "daily-agenda/SKILL.md").read_text(encoding="utf-8")
+        tasks = (skills / "briefing-source-research/references/tasks.md").read_text(encoding="utf-8")
+        contract = (RULES / "todo-browser.md").read_text(encoding="utf-8")
+        self.assertIn("request", agenda.split("| `tasks` |")[1].splitlines()[0])
+        self.assertIn("`missing`", tasks)
+        self.assertIn("`evidence_lists`", tasks)
+        self.assertIn("resolve-lists -", contract)
+        self.assertIn("stdin", contract)
+        self.assertIn('resolve-lists "$DATA\\config.json" "$run\\todo-list-inventory.json"', contract)
+
     def test_cold_start_is_bounded_and_does_not_bypass_setup_or_account_checks(self):
         contract = " ".join((RULES / "todo-browser.md").read_text(encoding="utf-8").split())
         startup = contract.split("### Closed-browser startup", 1)[1].split(
@@ -441,6 +606,22 @@ class ContractTests(unittest.TestCase):
         ):
             self.assertIn(guard, contract)
 
+    def test_workflow_skips_existing_date_pickers_and_only_verifies_requested_dates(self):
+        browser = " ".join((RULES / "todo-browser.md").read_text(encoding="utf-8").split())
+        collect = " ".join((RULES / "phase-1-collect.md").read_text(encoding="utf-8").split())
+        persist = " ".join((RULES / "phase-3-persist-tasks.md").read_text(encoding="utf-8").split())
+        self.assertIn("Never open a date picker for an existing task", browser)
+        self.assertIn("Skip due-date checks for completed tasks", browser)
+        self.assertIn("`due_verified: false` and omit `due`", browser)
+        self.assertIn("record `due: null` and `due_verified: true`", browser)
+        self.assertIn("Use only verified dates for due or overdue reporting", browser)
+        self.assertIn("Never overwrite or remove an existing date", browser)
+        self.assertIn("Missing date evidence alone never affects `details_read`, coverage or run health", collect)
+        self.assertIn("Flag an invalid request for review without writing or dropping the deadline", persist)
+        self.assertIn("If `due` is omitted or null, leave the date untouched", persist)
+        self.assertIn("Only a requested deadline requires `due_verified: true`", persist)
+        self.assertIn("Never overwrite or remove an existing date", persist)
+
     def test_collection_preflight_and_publication_keep_deterministic_resolution_boundary(self):
         for name in ("phase-1-collect.md", "phase-3-persist-tasks.md"):
             text = (RULES / name).read_text(encoding="utf-8-sig")
@@ -467,6 +648,19 @@ class ContractTests(unittest.TestCase):
         browser = (RULES / "todo-browser.md").read_text(encoding="utf-8-sig")
         self.assertIn("Playwright", browser)
         self.assertIn("Never grant permissions or alter browser/headless settings", browser)
+
+    def test_reusing_contract_does_not_replace_fresh_preflight_or_journal_recovery(self):
+        collect = (RULES / "phase-1-collect.md").read_text(encoding="utf-8")
+        persist = (RULES / "phase-3-persist-tasks.md").read_text(encoding="utf-8")
+        self.assertLess(collect.index("todo-browser.md"), collect.index("Recover unresolved"))
+        start, preflight = persist.split("## 2. Preflight and reconciliation")
+        self.assertIn("todo-write-journal.json", start)
+        self.assertIn("`dry_run`", start)
+        self.assertNotIn("todo-browser.md", start)
+        self.assertIn("todo-browser.md", preflight)
+        self.assertIn("compaction", preflight)
+        self.assertIn("fresh complete baseline", preflight)
+        self.assertIn("Reconcile all `reconcile_actions`", preflight)
 
     def test_uncertain_outcomes_are_held_not_reported_filed_or_retried(self):
         persist = (RULES / "phase-3-persist-tasks.md").read_text(encoding="utf-8-sig")

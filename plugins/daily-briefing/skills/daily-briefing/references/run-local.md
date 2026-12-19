@@ -13,19 +13,11 @@ session.
 
 ## Bindings and preflight
 
-1. Use the `daily-briefing` skill's harness-provided base directory as SKILL.
-   Derive RULES as `SKILL\references`.
-   Require explicit absolute DATA, the private local folder with `config.json`,
-   from the invocation. DATA must already exist. Phase 4 creates only the
-   configured `local_output_folder` and its `<run_id>/` subfolder, or
-   `DATA/Briefings/<run_id>/` when the setting is omitted;
-   it does not configure OneDrive or prove sync. Use the actual absolute
-   path without symlink/junction ancestors on Windows or macOS.
-   If a binding is missing,
-   stop with the missing prerequisite. Do not search other plugin copies,
-   checkouts or user folders.
-2. Read `shared-rules.md` and `todo-browser.md` in RULES. Read `config.json`
-   from DATA. Do not print its contents.
+1. Use SKILL, RULES and DATA from the `daily-briefing` skill's bindings.
+   Stop on missing prerequisites; never search other copies or folders.
+2. Read `shared-rules.md` in RULES and `config.json` in DATA. Do not print
+   the config. Phase 1 loads the full To Do contract before journal recovery
+   or UI access. Reuse instructions only, never stale UI evidence.
 3. Discover the session's connected tool schemas. Map the logical operations
    in the phase files to them:
    - Non-To-Do sources: as the source-research skill and its provider

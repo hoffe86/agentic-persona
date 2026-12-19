@@ -32,20 +32,58 @@ function normalizePathInput(input) {
 // be checked offline without Windows APIs or access to user DATA.
 export function localDataConfigPath(directory, paths = path) {
     directory = normalizePathInput(directory);
-    if (typeof directory !== "string" || !paths.isAbsolute(directory) || /^(\\\\|\/\/)/.test(directory) ||
+    if (typeof directory !== "string" || !paths.isAbsolute(directory) || /^[\\/]{2}/.test(directory) ||
+        /(^|[\\/])\.{1,2}([\\/]|$)/.test(directory) ||
         (paths.sep === "\\" && paths.parse(directory).root.length === 1))
-        throw new ConfigError("path_invalid", "Enter an absolute local DATA folder.");
+        throw new ConfigError("path_invalid", "DATA must be an absolute local folder without traversal.");
     return paths.join(directory, "config.json");
 }
 
 function isInside(child, parent) {
     const relative = path.relative(parent, child);
-    return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+    return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
-// Accept only an absolute, local, non-symlinked path whose file name is config.json
-// and which is not inside the plugin. The parent directory must already exist.
-export async function resolveConfigPath(input, pluginRoot) {
+async function rejectGitRoot(directory) {
+    try { await fs.lstat(path.join(directory, ".git")); }
+    catch (error) {
+        if (error.code === "ENOENT") return;
+        throw new ConfigError("path_invalid", "The DATA folder cannot be inspected.");
+    }
+    throw new ConfigError("path_invalid", "DATA must live outside Git repositories.");
+}
+
+// Check from the root down, before resolving or creating anything through a link.
+async function dataDirectory(directory, allowMissing) {
+    const root = path.parse(directory).root;
+    let existing = root;
+    await rejectGitRoot(root);
+    for (const part of directory.slice(root.length).split(path.sep)) {
+        const next = path.join(existing, part);
+        let info;
+        try { info = await fs.lstat(next); }
+        catch (error) {
+            if (error.code !== "ENOENT") throw new ConfigError("path_invalid", "The DATA folder cannot be inspected.");
+            if (!allowMissing) throw new ConfigError("path_invalid", "The DATA directory does not exist.");
+            break;
+        }
+        if (info.isSymbolicLink() || !info.isDirectory())
+            throw new ConfigError("path_invalid", "DATA must use local directories without symbolic links or junctions.");
+        await rejectGitRoot(next);
+        existing = next;
+    }
+    try { return path.join(await fs.realpath(existing), path.relative(existing, directory)); }
+    catch { throw new ConfigError("path_invalid", "The DATA folder cannot be inspected."); }
+}
+
+async function configFileInfo(file) {
+    const info = await fs.lstat(file);
+    if (info.isSymbolicLink()) throw new ConfigError("path_invalid", "Symbolic links are not supported.");
+    if (!info.isFile()) throw new ConfigError("path_invalid", "config.json is not a regular file.");
+    return info;
+}
+
+export async function resolveConfigPath(input, pluginRoot, { allowMissingDirectory = false } = {}) {
     input = normalizePathInput(input);
     if (typeof input !== "string" || !input.trim())
         throw new ConfigError("path_invalid", "configPath must be an absolute path to config.json.");
@@ -56,15 +94,10 @@ export async function resolveConfigPath(input, pluginRoot) {
     const requested = path.resolve(input);
     if (path.basename(requested).toLowerCase() !== "config.json")
         throw new ConfigError("path_invalid", "Only a file named config.json can be edited.");
-    let directory;
-    try { directory = await fs.realpath(path.dirname(requested)); }
-    catch { throw new ConfigError("path_invalid", "The DATA directory does not exist."); }
+    const directory = await dataDirectory(path.dirname(requested), allowMissingDirectory);
     const file = path.join(directory, "config.json");
-    try {
-        const info = await fs.lstat(file);
-        if (info.isSymbolicLink()) throw new ConfigError("path_invalid", "Symbolic links are not supported.");
-        if (!info.isFile()) throw new ConfigError("path_invalid", "config.json is not a regular file.");
-    } catch (error) {
+    try { await configFileInfo(file); }
+    catch (error) {
         if (error instanceof ConfigError) throw error;
         if (error.code !== "ENOENT") throw new ConfigError("path_invalid", "config.json cannot be inspected.");
     }
@@ -74,28 +107,19 @@ export async function resolveConfigPath(input, pluginRoot) {
     return file;
 }
 
-export async function resolveOpenConfigPath(ctx, pluginRoot, currentFile) {
-    let input = ctx.input?.configPath;
-    if (input === undefined) {
-        input = currentFile;
-        if (input === undefined) {
-            if (!ctx.session?.capabilities?.ui?.elicitation)
-                throw new ConfigError("path_required", "This host cannot ask for a path. Open the canvas with configPath set to the absolute DATA config.json path.");
-            input = await ctx.session.ui.input("Enter the absolute path to your Daily Briefing DATA config.json.", {
-                title: "Configuration file", minLength: 1,
-            });
-            if (input === null)
-                throw new ConfigError("open_cancelled", "Opening the configuration canvas was cancelled. No file was opened.");
-        }
-    }
-    return resolveConfigPath(input, pluginRoot);
+async function ensureDirectory(directory) {
+    try { await fs.mkdir(directory, { recursive: true, mode: 0o700 }); }
+    catch { throw new ConfigError("write_failed", "The DATA folder could not be created; nothing was written.", 500); }
+    if (path.relative(await dataDirectory(directory, false), directory))
+        throw new ConfigError("path_invalid", "The DATA folder resolves to another location; nothing was written.");
 }
 
 export async function readConfig(file) {
+    await dataDirectory(path.dirname(file), true);
     let raw;
     let info;
     try {
-        info = await fs.stat(file);
+        info = await configFileInfo(file);
         if (info.size > MAX_BYTES) throw new ConfigError("too_large", "config.json is larger than 256 KiB.", 413);
         raw = await fs.readFile(file, "utf8");
     } catch (error) {
@@ -294,13 +318,14 @@ function backupName(now) {
 // changed since it was loaded (hash or mtime) or appeared/disappeared.
 export async function saveConfig(file, text, expected, now = new Date()) {
     if (Buffer.byteLength(text) > MAX_BYTES) throw new ConfigError("too_large", "Draft is larger than 256 KiB.", 413);
+    const directory = path.dirname(file);
     const current = await readConfig(file);
+    const stale = () => new ConfigError("stale", "config.json changed on disk since it was loaded. Reload before saving.", 409);
     const unchanged = expected === null
         ? !current.exists
         : current.exists && current.revision.hash === expected.hash && current.revision.mtimeMs === expected.mtimeMs;
-    if (!unchanged)
-        throw new ConfigError("stale", "config.json changed on disk since it was loaded. Reload before saving.", 409);
-    const directory = path.dirname(file);
+    if (!unchanged) throw stale();
+    if (!current.exists) await ensureDirectory(directory);
     let backup = null;
     if (current.exists) {
         backup = backupName(now);
@@ -308,19 +333,35 @@ export async function saveConfig(file, text, expected, now = new Date()) {
         await fs.chmod(path.join(directory, backup), 0o600).catch(() => {});
     }
     const temporary = path.join(directory, `.config.json.${randomBytes(6).toString("hex")}.tmp`);
-    let handle;
+    let handle, failure, warning;
     try {
         handle = await fs.open(temporary, "wx", 0o600);
-        await handle.writeFile(text, "utf8");
-        await handle.sync();
-        await handle.close();
-        handle = undefined;
-        await fs.rename(temporary, file);
+        try {
+            await handle.writeFile(text, "utf8");
+            await handle.sync();
+        } finally { await handle.close(); }
+        if (current.exists) await fs.rename(temporary, file);
+        else {
+            // Unlike rename, link publishes the complete file only if the destination is still absent.
+            try { await fs.link(temporary, file); }
+            catch (error) {
+                failure = error.code === "EEXIST" ? stale() : new ConfigError("write_failed",
+                    "Cannot safely create config.json here. Check hard-link support or use manual JSON setup.", 500);
+            }
+        }
     } catch {
-        await handle?.close().catch(() => {});
-        await fs.rm(temporary, { force: true }).catch(() => {});
-        throw new ConfigError("write_failed", "config.json could not be written; the previous file is unchanged.", 500);
+        failure = new ConfigError("write_failed", "config.json could not be written; the previous file is unchanged.", 500);
+    }
+    if (handle && (failure || !current.exists)) {
+        try { await fs.unlink(temporary); }
+        catch (error) {
+            if (error.code !== "ENOENT") warning = "A private temporary file in DATA could not be removed.";
+        }
+    }
+    if (failure) {
+        if (warning) failure.message += ` ${warning}`;
+        throw failure;
     }
     const saved = await readConfig(file);
-    return { revision: saved.revision, backup };
+    return { revision: saved.revision, backup, warning };
 }

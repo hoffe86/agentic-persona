@@ -76,7 +76,7 @@ test("connected WorkIQ without an organization capability reports unsupported wi
 });
 
 async function picker(t, workiqSession) {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "db-tenants-"));
+    const directory = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "db-tenants-"));
     t.after(() => fs.rm(directory, { recursive: true, force: true }));
     const file = path.join(directory, "config.json");
     await fs.writeFile(file, serialize(example));

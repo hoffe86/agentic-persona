@@ -1,14 +1,16 @@
 import { test } from "node:test";
 import { domAssert as assert } from "./ui-harness.mjs";
-import * as fs from "node:fs/promises";
+import fs from "node:fs/promises";
+import { registerHooks, syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { canvasUi, fieldControl, approveSave, toolbarAction } from "./ui-harness.mjs";
 import {
-    applyEdits, describeFields, diffLines, readConfig, resolveConfigPath, resolveOpenConfigPath,
+    applyEdits, describeFields, diffLines, readConfig, resolveConfigPath,
     saveConfig, serialize, unknownPointers, validateConfig,
 } from "../server/config-io.mjs";
+import { dataFolder, resolveDataConfig } from "../server/data-location.mjs";
 import { createStore, loadSchema, startServer } from "../server/server.mjs";
 import { readHostTheme } from "../ui/theme.mjs";
 
@@ -17,9 +19,11 @@ const extensionDir = path.resolve(here, "..");
 const pluginRoot = path.resolve(extensionDir, "../..");
 const example = JSON.parse(await fs.readFile(path.join(pluginRoot, "configuration", "config.example.json"), "utf8"));
 const schema = await loadSchema();
+const requiredEdits = describeFields(example, schema).filter(field => field.required)
+    .map(({ keys, value }) => ({ op: "set", keys, value }));
 
 async function tempData(t, content) {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "db-config-"));
+    const dir = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "db-config-"));
     t.after(() => fs.rm(dir, { recursive: true, force: true }));
     const file = path.join(dir, "config.json");
     if (content !== undefined) await fs.writeFile(file, typeof content === "string" ? content : serialize(content));
@@ -34,8 +38,10 @@ test("manifest declares exactly the canvas and read-only actions the entry regis
     const [canvas] = manifest.canvases;
     assert.equal(canvas.id, "daily-briefing-config");
     assert.deepEqual(canvas.actions.map((a) => a.name), ["status", "validate"]);
-    assert.ok(!(canvas.inputSchema.required ?? []).includes("configPath"));
-    assert.equal(canvas.inputSchema.properties.configPath.minLength, 1);
+    assert.equal(canvas.inputSchema.type, "object");
+    assert.deepEqual(canvas.inputSchema.required ?? [], []);
+    assert.deepEqual(canvas.inputSchema.properties, {});
+    assert.equal(canvas.inputSchema.additionalProperties, false);
     const entry = await fs.readFile(path.join(extensionDir, "extension.mjs"), "utf8");
     assert.match(entry, /\.\.\.declaration/);
     assert.match(entry, /canvases:\s*\{\s*definitions:/);
@@ -44,6 +50,86 @@ test("manifest declares exactly the canvas and read-only actions the entry regis
         assert.doesNotMatch(await fs.readFile(path.join(extensionDir, name), "utf8"), /console\.(log|info|debug)/, name);
     }
 });
+
+const nativeData = ["win32", "darwin"].includes(process.platform);
+test("registered canvas ignores a stale DATA variable and requires a supported platform",
+    t => checkCanvasBinding(t, true));
+if (nativeData)
+    test("registered canvas opens with empty input, keeps its draft and creates DATA only on approved Save",
+        t => checkCanvasBinding(t, false));
+
+async function checkCanvasBinding(t, staleVariable) {
+    const { dir } = await tempData(t);
+    const base = process.platform === "win32" ? "LOCALAPPDATA" : "HOME";
+    const previous = { [base]: process.env[base], DAILY_BRIEFING_DATA: process.env.DAILY_BRIEFING_DATA };
+    const data = path.join(dir, process.platform === "win32" ? "Daily Briefing" : "Library/Application Support/Daily Briefing");
+    process.env[base] = dir;
+    if (staleVariable) process.env.DAILY_BRIEFING_DATA = path.join(dir, "ignored");
+    else delete process.env.DAILY_BRIEFING_DATA;
+    t.after(() => {
+        for (const [key, value] of Object.entries(previous)) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    });
+
+    // Only the host SDK is synthetic. Exercise the shipped registration and its loopback server.
+    const sdk = `data:text/javascript,${encodeURIComponent(`
+        export let canvas;
+        export const createCanvas = definition => definition;
+        export function joinSession({ canvases }) { [canvas] = canvases.definitions; }
+        export class CanvasError extends Error { constructor(code, message) { super(message); this.code = code; } }
+    `)}`;
+    const hook = registerHooks({
+        resolve(name, context, next) {
+            return name === "@microsoft/copilot-sdk/extension" ? { url: sdk, shortCircuit: true } : next(name, context);
+        },
+    });
+    try { await import("../extension.mjs"); }
+    finally { hook.deregister(); }
+    const { canvas } = await import(sdk);
+    const ctx = { instanceId: "synthetic", session: {} };
+    t.after(() => canvas.onClose(ctx));
+    if (!nativeData) {
+        await assert.rejects(canvas.open(ctx, {}), { code: "data_unavailable" });
+        assert.equal(process.env.DAILY_BRIEFING_DATA, path.join(dir, "ignored"));
+        assert.deepEqual(await fs.readdir(dir), []);
+        return;
+    }
+    const opened = await canvas.open(ctx, {});
+    assert.equal(opened.status, "New file");
+    const { origin, hash } = new URL(opened.url);
+    const request = (route, init) => fetch(`${origin}${route}`, {
+        ...init, headers: { ...init?.headers, Authorization: `Bearer ${hash.slice(1)}` },
+    });
+    const state = await (await request("/api/state")).json();
+    assert.equal(state.dataDirectory, data);
+    assert.equal(Object.hasOwn(state, "dataSource"), false);
+    const { bindingRevision, selectionRevision, version } = state;
+    const edit = await request("/api/edit", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bindingRevision, selectionRevision, version, edits: requiredEdits }),
+    });
+    assert.equal((await edit.json()).dirty, true);
+    process.env[base] = path.join(dir, "other");
+    assert.ok((await canvas.open(ctx, {})).url === opened.url);
+    const get = await canvasUi(request);
+    assert.equal(get("data-location").textContent, `Data folder: ${data}`);
+    assert.equal(fieldControl(get, "/timezone").value, example.timezone);
+    await get("save").click();
+    assert.equal(get("confirm-save").disabled, true);
+    assert.deepEqual(await fs.readdir(dir), []);
+    await get("reviewed").click();
+    await get("confirm-save").click();
+    await t.waitFor(() => assert.match(get("messages").textContent, /^Saved\./));
+    assert.deepEqual(await fs.readdir(dir), [path.relative(dir, data).split(path.sep)[0]]);
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(data, "config.json"), "utf8")), applyEdits({}, requiredEdits, schema));
+    const status = canvas.actions.find(action => action.name === "status").handler;
+    assert.equal((await status(ctx)).dirty, false);
+    await canvas.onClose(ctx);
+    await assert.rejects(status(ctx), { code: "not_open" });
+    assert.equal(process.env.DAILY_BRIEFING_DATA, staleVariable ? path.join(dir, "ignored") : undefined);
+}
 
 test("example config validates and field model covers every supported setting", () => {
     assert.deepEqual(validateConfig(example, schema), { errors: [], warnings: [] });
@@ -156,23 +242,237 @@ test("path guard requires an absolute config.json outside the plugin", async (t)
     await assert.rejects(resolveConfigPath(path.join(pluginRoot, "configuration", "config.json"), pluginRoot), /DATA/);
 });
 
-for (const [name, wrap] of [
-    ["surrounding whitespace", value => ` \t${value}\r\n`],
-    ["double quotes and repeated Windows separators", value => `  " ${value.replaceAll("\\", "\\\\")} "  `],
-    ["single quotes", value => ` \t'${value}'\n`],
-]) {
-    test(`explicit and prompted config paths accept ${name} without changing internal spaces or quotes`, async (t) => {
-        const { dir } = await tempData(t);
-        const directory = path.join(dir, "Daily Briefing's DATA");
-        await fs.mkdir(directory);
-        const file = path.join(await fs.realpath(directory), "config.json");
-        const input = wrap(file);
-        assert.equal(await resolveOpenConfigPath({ input: { configPath: input } }, pluginRoot), file);
-        const session = { capabilities: { ui: { elicitation: true } }, ui: { input: async () => input } };
-        assert.equal(await resolveOpenConfigPath({ session }, pluginRoot), file);
-        assert.deepEqual(await fs.readdir(directory), []);
+test("Windows and macOS use only their standard DATA folders", () => {
+    const env = { LOCALAPPDATA: "D:\\Profiles\\Synthetic\\AppData\\Local" };
+    assert.equal(dataFolder({ env, platform: "win32" }), "D:\\Profiles\\Synthetic\\AppData\\Local\\Daily Briefing");
+    assert.equal(dataFolder({ platform: "darwin", home: "/Volumes/Home/synthetic", env: { DAILY_BRIEFING_DATA: "/other" } }),
+        "/Volumes/Home/synthetic/Library/Application Support/Daily Briefing");
+});
+
+test("Windows rejects surrounding whitespace without changing the DATA destination", () => {
+    for (const base of [" D:\\Local", "D:\\Local "]) {
+        assert.throws(() => dataFolder({ platform: "win32", env: { LOCALAPPDATA: base } }), { code: "path_invalid" });
+    }
+});
+
+test("macOS rejects invalid home directories before normalization can change the destination", () => {
+    assert.throws(() => dataFolder({ platform: "darwin", home: "   " }), { code: "data_unavailable" });
+    assert.throws(() => dataFolder({ platform: "darwin", home: " /Volumes/Home/synthetic" }), { code: "path_invalid" });
+    assert.throws(() => dataFolder({ platform: "darwin", home: " relative" }), { code: "path_invalid" });
+});
+
+test("a stale DATA variable cannot replace an unavailable standard folder", () => {
+    const env = { DAILY_BRIEFING_DATA: "D:\\Old" };
+    assert.throws(() => dataFolder({ env, platform: "win32" }),
+        { code: "data_unavailable", message: /LOCALAPPDATA/ });
+    assert.throws(() => dataFolder({ env: { ...env, LOCALAPPDATA: "  " }, platform: "win32" }),
+        { code: "data_unavailable", message: /LOCALAPPDATA/ });
+    assert.throws(() => dataFolder({ env, platform: "darwin", home: "" }), { code: "data_unavailable" });
+    assert.throws(() => dataFolder({ env: { DAILY_BRIEFING_DATA: "/other" }, platform: "linux" }),
+        { code: "data_unavailable", message: /no standard DATA folder/ });
+});
+
+function standardProfile(base) {
+    return process.platform === "win32" ? { env: { LOCALAPPDATA: base } } : { env: {}, platform: "darwin", home: base };
+}
+
+test("an invalid standard folder fails without creating anything", async t => {
+    const { dir, file } = await tempData(t, example);
+    for (const base of ["relative", "D:", file, path.join(file, "nested"), `${dir}${path.sep}..`, "//server/share",
+        path.join(pluginRoot, "configuration")]) {
+        await assert.rejects(resolveDataConfig(pluginRoot, standardProfile(base)), { code: "path_invalid" });
+    }
+    await assert.rejects(resolveDataConfig(dir, standardProfile(dir)), /inside the plugin/);
+    assert.deepEqual(await fs.readdir(dir), ["config.json"]);
+});
+
+test("an existing config elsewhere is ignored even when the old variable points to it", async t => {
+    const { dir, file } = await tempData(t, example);
+    const profile = standardProfile(dir);
+    profile.env.DAILY_BRIEFING_DATA = dir;
+    const expected = path.join(dir, process.platform === "win32" ? "Daily Briefing" : "Library/Application Support/Daily Briefing", "config.json");
+    assert.equal(await resolveDataConfig(pluginRoot, profile), expected);
+    assert.deepEqual(await fs.readdir(dir), ["config.json"]);
+    assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), example);
+});
+
+test("quoted, blank and invalid stale values do not affect standard DATA", async t => {
+    const { dir, file } = await tempData(t, example);
+    const profile = standardProfile(dir);
+    const expected = await resolveDataConfig(pluginRoot, profile);
+    for (const value of [` "${dir}" `, "  ", "relative", "'  '", file, "//server/share", pluginRoot]) {
+        profile.env.DAILY_BRIEFING_DATA = value;
+        assert.equal(await resolveDataConfig(pluginRoot, profile), expected);
+    }
+    assert.deepEqual(await fs.readdir(dir), ["config.json"]);
+});
+
+test("DATA cannot cross a redirected ancestor at open or before first Save", async (t) => {
+    const { dir } = await tempData(t);
+    const alias = path.join(dir, "alias");
+    const target = path.join(dir, "target");
+    const options = standardProfile(path.join(alias, "nested"));
+    const file = await resolveDataConfig(pluginRoot, options);
+    await fs.mkdir(target);
+    await fs.symlink(target, alias, process.platform === "win32" ? "junction" : "dir");
+    await assert.rejects(resolveDataConfig(pluginRoot, options), { code: "path_invalid" });
+    await assert.rejects(saveConfig(file, serialize(example), null), { code: "path_invalid" });
+    assert.deepEqual(await fs.readdir(target), []);
+});
+
+test("a worktree .git file blocks missing DATA at open and before first Save", async t => {
+    const { dir } = await tempData(t);
+    const options = standardProfile(path.join(dir, "nested"));
+    const file = await resolveDataConfig(pluginRoot, options);
+    await fs.writeFile(path.join(dir, ".git"), "gitdir: elsewhere");
+    await assert.rejects(resolveDataConfig(pluginRoot, options), { code: "path_invalid", message: /Git/ });
+    await assert.rejects(saveConfig(file, serialize(example), null), { code: "path_invalid" });
+    assert.deepEqual(await fs.readdir(dir), [".git"]);
+});
+
+test("a Git checkout in DATA blocks opening and replacing a loaded config before backup", async t => {
+    const { dir, file } = await tempData(t, example);
+    const { revision } = await readConfig(file);
+    await fs.mkdir(path.join(dir, ".git"));
+    await assert.rejects(resolveConfigPath(file, pluginRoot), /Git/);
+    await assert.rejects(saveConfig(file, "{}", revision), { code: "path_invalid" });
+    assert.deepEqual(await fs.readdir(dir).then(names => names.sort()), [".git", "config.json"]);
+    assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), example);
+});
+
+test("status and Reload reject a new Git ancestor without replacing the pinned draft", async t => {
+    const { dir } = await tempData(t);
+    const file = path.join(dir, "DATA", "config.json");
+    const store = await createStore(file, schema);
+    const draft = await store.mutate("edit", { version: 0, edits: requiredEdits });
+    const marker = path.join(dir, ".git");
+    await fs.mkdir(path.dirname(file));
+    await fs.writeFile(file, serialize(example));
+    await fs.writeFile(marker, "gitdir: elsewhere");
+
+    await assert.rejects(store.status(), { code: "path_invalid", message: /Git/ });
+    await assert.rejects(store.mutate("discard", { version: draft.version }), { code: "path_invalid", message: /Git/ });
+    assert.deepEqual(store.snapshot(), draft);
+
+    await fs.unlink(marker);
+    assert.equal((await store.status()).stale, true);
+    const reloaded = await store.mutate("discard", { version: draft.version });
+    assert.equal(reloaded.file, file);
+    assert.equal(reloaded.text, serialize(example));
+    assert.equal(reloaded.dirty, false);
+});
+
+test("Reload rejects a non-file that appeared at the pinned config path", async t => {
+    const { file } = await tempData(t);
+    const store = await createStore(file, schema);
+    await fs.mkdir(file);
+    await assert.rejects(store.mutate("discard", { version: 0 }), { code: "path_invalid", message: /regular file/ });
+});
+
+test("Save creates a missing DATA folder only when writing a new config", async (t) => {
+    const { dir } = await tempData(t);
+    const file = path.join(await fs.realpath(dir), "nested", "Daily Briefing", "config.json");
+    assert.equal((await readConfig(file)).exists, false);
+    assert.deepEqual(await fs.readdir(dir), []);
+    await saveConfig(file, serialize(example), null);
+    assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), example);
+    await assert.rejects(saveConfig(path.join(dir, "gone", "config.json"), serialize(example), { hash: "x", mtimeMs: 0 }), { code: "stale" });
+    await assert.rejects(fs.stat(path.join(dir, "gone")), { code: "ENOENT" });
+});
+
+test("two independent first Saves publish one complete config and reject the loser as stale", async t => {
+    const { dir, file } = await tempData(t);
+    const texts = [serialize(example), serialize({ ...example, timezone: "UTC" })];
+    const results = await Promise.allSettled(texts.map(text => saveConfig(file, text, null)));
+    const winner = results.findIndex(result => result.status === "fulfilled");
+    assert.notEqual(winner, -1);
+    const loser = results[1 - winner];
+    assert.equal(loser.status, "rejected");
+    assert.equal(loser.reason.code, "stale");
+    assert.equal(loser.reason.status, 409);
+    assert.equal(await fs.readFile(file, "utf8"), texts[winner]);
+    assert.deepEqual(await fs.readdir(dir), ["config.json"]);
+});
+
+function mockFileOperation(t, method, implementation) {
+    const stub = t.mock.method(fs, method, implementation);
+    syncBuiltinESMExports();
+    t.after(() => { stub.mock.restore(); syncBuiltinESMExports(); });
+    return stub;
+}
+
+const failWith = code => async () => { throw Object.assign(new Error("synthetic"), { code }); };
+
+test("first Save rejects a config.json created between validation and publication", async t => {
+    const { dir, file } = await tempData(t);
+    const winner = serialize({ ...example, timezone: "UTC" });
+    const link = fs.link;
+    mockFileOperation(t, "link", async (temporary, destination) => {
+        await fs.writeFile(file, winner, { flag: "wx" });
+        return link(temporary, destination);
+    });
+    await assert.rejects(saveConfig(file, serialize(example), null), { code: "stale", status: 409 });
+    assert.equal(await fs.readFile(file, "utf8"), winner);
+    assert.deepEqual(await fs.readdir(dir), ["config.json"]);
+});
+
+async function assertFirstSaveFails(t, expected) {
+    const { dir, file } = await tempData(t);
+    const store = await createStore(file, schema);
+    const { version } = await store.mutate("edit", { version: 0, edits: requiredEdits });
+    const { hash, text } = await store.mutate("preview", { version });
+    await assert.rejects(store.mutate("save", { version, reviewedHash: hash }), expected);
+    assert.equal(store.snapshot().dirty, true);
+    assert.equal(store.snapshot().text, text);
+    assert.deepEqual(await fs.readdir(dir), []);
+}
+
+for (const step of ["sync", "close"]) {
+    test(`first Save waits for ${step} before publishing and retains the draft on failure`, async t => {
+        const open = fs.open;
+        let failure;
+        mockFileOperation(t, "open", async (...args) => {
+            const handle = await open(...args);
+            const finish = handle[step].bind(handle);
+            failure = t.mock.method(handle, step, async () => {
+                await finish();
+                throw new Error(`synthetic ${step} failure`);
+            });
+            return handle;
+        });
+        const publish = mockFileOperation(t, "link", fs.link);
+        await assertFirstSaveFails(t, { code: "write_failed" });
+        assert.equal(failure.mock.callCount(), 1);
+        assert.equal(publish.mock.callCount(), 0);
     });
 }
+
+test("unsupported exclusive creation keeps the reviewed draft without publishing partial JSON", async t => {
+    mockFileOperation(t, "link", failWith("ENOTSUP"));
+    await assertFirstSaveFails(t, { code: "write_failed", message: /manual/i });
+});
+
+test("cleanup failure after exclusive creation warns without turning a committed Save into a retry", async t => {
+    const { file, api } = await withServer(t);
+    const edit = await api("/api/edit", { method: "POST", body: { version: 0, edits: requiredEdits } });
+    const { text } = await edit.json();
+    const saves = [];
+    const get = await canvasUi(async (route, { method, body }) => {
+        const response = await api(route, { method, body: body && JSON.parse(body) });
+        if (route === "/api/save") saves.push(await response.clone().json());
+        return response;
+    });
+    mockFileOperation(t, "unlink", failWith("EPERM"));
+    await approveSave(get);
+    await t.waitFor(() => assert.match(get("messages").textContent, /^Saved\./));
+    assert.match(get("messages").textContent, /temporary file/);
+    assert.equal(get("save").disabled, true);
+    assert.equal(saves.length, 1);
+    const [saved] = saves;
+    assert.equal(saved.dirty, false);
+    assert.match(saved.warnings.join(" "), /temporary file/);
+    assert.equal(await fs.readFile(file, "utf8"), text);
+});
 
 test("trimmed quoted config paths retain empty, relative, UNC and plugin-path rejection", async () => {
     await assert.rejects(resolveConfigPath('  "   "  ', pluginRoot), { code: "path_invalid" });
@@ -181,45 +481,6 @@ test("trimmed quoted config paths retain empty, relative, UNC and plugin-path re
     await assert.rejects(resolveConfigPath(`  "${path.join(pluginRoot, "configuration", "config.json")}"  `, pluginRoot), /DATA/);
     await assert.rejects(resolveConfigPath(`  "${path.join(pluginRoot, "configuration", "other.json")}"  `, pluginRoot), /config\.json/);
     await assert.rejects(resolveConfigPath(null, pluginRoot), { code: "path_invalid" });
-});
-
-test("opening without input asks for an explicit config path without writing it", async (t) => {
-    const { dir, file } = await tempData(t);
-    let prompts = 0;
-    const session = {
-        capabilities: { ui: { elicitation: true } },
-        ui: { input: async () => { prompts++; return file; } },
-    };
-    assert.equal(await resolveOpenConfigPath({ session }, pluginRoot), file);
-    assert.equal(prompts, 1);
-    assert.deepEqual(await fs.readdir(dir), []);
-});
-
-test("explicit paths and the same panel's bound file need no input dialog", async (t) => {
-    const { file } = await tempData(t, example);
-    assert.equal(await resolveOpenConfigPath({ input: { configPath: file } }, pluginRoot), await fs.realpath(file));
-    assert.equal(await resolveOpenConfigPath({ input: {} }, pluginRoot, file), await fs.realpath(file));
-    await assert.rejects(resolveOpenConfigPath({ input: { configPath: "" } }, pluginRoot, file), /absolute path/);
-    await assert.rejects(resolveOpenConfigPath({ input: { configPath: null } }, pluginRoot, file), /absolute path/);
-});
-
-test("cancelled or unsupported path prompts do not guess a configuration file", async () => {
-    const cancelled = {
-        capabilities: { ui: { elicitation: true } },
-        ui: { input: async () => null },
-    };
-    await assert.rejects(resolveOpenConfigPath({ session: cancelled }, pluginRoot), { code: "open_cancelled" });
-    await assert.rejects(resolveOpenConfigPath({}, pluginRoot), { code: "path_required" });
-});
-
-test("prompted paths keep the existing file safety boundaries", async () => {
-    for (const input of ["config.json", "\\\\server\\share\\config.json", path.join(pluginRoot, "configuration", "config.json")]) {
-        const session = {
-            capabilities: { ui: { elicitation: true } },
-            ui: { input: async () => input },
-        };
-        await assert.rejects(resolveOpenConfigPath({ session }, pluginRoot), { code: "path_invalid" });
-    }
 });
 
 test("save writes atomically with a backup and refuses stale files", async (t) => {
@@ -323,7 +584,7 @@ test("server refuses to save over an externally changed file", async (t) => {
 });
 
 async function httpUi(t, value = example, options) {
-    const f = await withServer(t, value);
+    const f = await withServer(t, value === null ? undefined : value);
     const requests = [];
     const get = await canvasUi(async (route, init) => {
         requests.push({ route, body: init.body && JSON.parse(init.body), method: init.method });
@@ -589,7 +850,7 @@ test("local output field validates, clears stale pairing and saves only config, 
     await assert.rejects(fs.stat(output), { code: "ENOENT" });
 });
 
-test("local DATA lives below search while Overview owns the OneDrive subsection and dialog opener", async (t) => {
+test("Overview owns the OneDrive subsection and dialog opener while the header shows the DATA folder", async (t) => {
     const { get, server, requests } = await httpUi(t);
     const panel = get("folder-panel");
     const toolbar = get.document.body.querySelector(".toolbar-shell");
@@ -600,20 +861,19 @@ test("local DATA lives below search while Overview owns the OneDrive subsection 
     assert.equal(get("folder-heading").tag, "h3");
     assert.equal(get.document.getElementById("tab-onedrive_folder"), null);
     assert.equal(get("tab-general").querySelector(".tab-count").textContent, "13");
-    assert.equal(get("main").children[0], get("data-panel"));
-    assert.equal(get("data-panel").querySelector("button").getAttribute("aria-expanded"), "false");
-    assert.equal(get("data-panel").contains(get("file")), true);
-    assert.equal(panel.contains(get("file")), false);
-    assert.equal(get.document.body.querySelector("header").contains(get("file")), false);
-    assert.equal(get("file").textContent, server.binding.file);
-    assert.equal(get("data-panel").contains(get("data-directory")), true);
-    assert.equal(panel.contains(get("data-directory")), false);
+    assert.equal(get.document.getElementById("data-panel"), null);
+    assert.equal(get.document.body.querySelector("header").contains(get("data-location")), true);
+    assert.equal(get("data-location").textContent, `Data folder: ${path.dirname(server.binding.file)}`);
+    assert.equal(panel.contains(get("data-location")), false);
     assert.equal(panel.contains(get("choose-online-folder")), true);
     assert.equal(panel.contains(get("find-connections")), false);
     assert.equal(get("folder-dialog").contains(get("find-connections")), true);
     assert.equal(panel.contains(get("fields")), false);
     assert.equal(panel.contains(fieldControl(get, "/onedrive_web_folder")), true);
     assert.equal(panel.contains(fieldControl(get, "/local_output_folder")), true);
+    assert.equal(get("local-links").textContent, "Remove OneDrive link");
+    assert.equal(get("local-links").disabled, false);
+    assert.match(panel.textContent, /Use local file links instead\. Teams delivery requires OneDrive web links\./);
     assert.equal(fieldControl(get, "/local_output_folder").readOnly, false);
     assert.equal(panel.contains(fieldControl(get, "/onedrive_folder/drive_id")), true);
     assert.equal(panel.contains(fieldControl(get, "/onedrive_folder/item_id")), true);
@@ -634,31 +894,16 @@ test("local DATA lives below search while Overview owns the OneDrive subsection 
     assert.deepEqual(requests.map(request => request.route), ["/api/state"]);
 });
 
-test("local DATA input and its command stay independent of field tabs, searches and views", async (t) => {
-    const { get, server, file, requests } = await httpUi(t);
-    const original = await fs.readFile(file, "utf8");
-    const directory = get("data-directory");
-    directory.value = '"D:\\Daily Briefing"';
-    await directory.events.input();
-    await get("tab-sources").click();
-    assert.equal(get.visible("folder-panel"), false);
-    assert.equal(get("data-panel").contains(directory), true);
-    assert.equal(get("form-view").contains(directory), false);
-    await search(get, "/mail/");
-    await chooseView(get, "Changes");
+test("the DATA folder line stays after edits, with no DATA selection command", async (t) => {
+    const { get, server } = await httpUi(t);
+    const line = `Data folder: ${path.dirname(server.binding.file)}`;
+    const timezone = fieldControl(get, "/timezone");
+    timezone.value = "UTC";
+    await timezone.events.change();
+    assert.equal(server.binding.snapshot().dirty, true);
+    assert.equal(get("data-location").textContent, line);
     await get("commands").click();
-    get("command-search").value = "Local DATA folder";
-    await get("command-search").events.input();
-    await get("command-results").children[0].click();
-    assert.equal(get("data-panel").querySelector("button").getAttribute("aria-expanded"), "true");
-    assert.equal(get.document.activeElement, directory);
-    assert.equal(get("data-directory"), directory);
-    assert.equal(directory.value, '"D:\\Daily Briefing"');
-    assert.equal(get("changes-view").hidden, false);
-    assert.equal(get("search").value, "/mail/");
-    assert.equal(server.binding.snapshot().dirty, false);
-    assert.equal(await fs.readFile(file, "utf8"), original);
-    assert.deepEqual(requests.map(request => request.route), ["/api/state"]);
+    assert.equal(get("command-results").children.some(button => /DATA/.test(button.textContent)), false);
 });
 
 test("opening the online picker loads connections asynchronously and Cancel only discards online selection", async (t) => {
@@ -750,8 +995,6 @@ test("command keyboard navigation stays within enabled results and skips Close",
     assert.equal(get.document.activeElement.textContent, "Reload from disk");
     await get.keydown(get.document.activeElement, "ArrowUp").completion;
     assert.equal(get.document.activeElement.textContent, "OneDrive folder");
-    await get.keydown(get.document.activeElement, "ArrowUp").completion;
-    assert.equal(get.document.activeElement.textContent, "Local DATA folder");
     await get.keydown(get.document.activeElement, "ArrowUp").completion;
     assert.equal(get.document.activeElement.textContent, "Preview diff");
     get("command-search").value = "save configuration";
@@ -847,6 +1090,36 @@ test("profile-style toolbar keeps labelled icon actions compact and shows the ac
     assert.equal(get("options").getAttribute("aria-expanded"), "true");
     assert.deepEqual(requests.map(request => request.route), ["/api/state"]);
 });
+
+test("Remove OneDrive link is disabled when no OneDrive binding exists", async (t) => {
+    const config = structuredClone(example);
+    delete config.onedrive_web_folder;
+    delete config.onedrive_folder;
+    const { get } = await httpUi(t, config);
+    assert.equal(get("local-links").disabled, true);
+});
+
+for (const [name, metadata] of [
+    ["a legacy URL", { onedrive_web_folder: example.onedrive_web_folder }],
+    ["an empty folder binding", { onedrive_folder: {} }],
+]) {
+    test(`Remove OneDrive link clears ${name} only in the draft and keeps the local folder`, async t => {
+        const local = { ...example };
+        delete local.onedrive_folder;
+        delete local.onedrive_web_folder;
+        const original = { ...local, ...metadata };
+        const { get, file } = await httpUi(t, original);
+        assert.equal(get("local-links").disabled, false);
+        await get("local-links").click();
+        assert.equal(fieldControl(get, "/onedrive_web_folder").value, "");
+        assert.equal(fieldControl(get, "/local_output_folder").value, local.local_output_folder);
+        assert.equal(get("local-links").disabled, true);
+        assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), original);
+        await approveSave(get);
+        await t.waitFor(() => assert.match(get("messages").textContent, /^Saved\./));
+        assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), local);
+    });
+}
 
 test("all subsection headers separate the title band from the content, including OneDrive actions", async (t) => {
     const { get, requests } = await httpUi(t);
@@ -1615,6 +1888,134 @@ test("optional false and zero remain explicit and blank optional numbers are uns
     Object.defineProperty(number, "validity", { configurable: true, value: { badInput: false } });
     await number.events.change();
     assert.deepEqual(edits.at(-1), { keys: ["scan", "overlap_hours"], op: "unset" });
+});
+
+test("Create with defaults starts a dry-run draft, requires a tenant and warns on a second use", async (t) => {
+    const { get, requests, server, file, dir } = await httpUi(t, null);
+    await toolbarAction(get, "defaults");
+    assert.equal(get.visible("defaults-dialog"), false);
+    const state = server.binding.snapshot();
+    assert.deepEqual(requests.map(r => r.route), ["/api/state", "/api/edit"]);
+    assert.deepEqual(state.errors, ["/microsoft_tenant_id: required"]);
+    assert.equal(get("save").disabled, true);
+    assert.match(get("messages").textContent, /tenant/i);
+    const draft = JSON.parse(state.text);
+    assert.deepEqual(draft, {
+        mode: "dry_run", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        scan: example.scan, decisions: example.decisions, retention: example.retention,
+        todo: { target_list: "Daily Briefing", evidence_lists: [] },
+        scope: { excluded_senders: [] },
+        mail: { excluded_folders: [], notification_folders: [], priority_folders: [], priority_rule_names: [], deadline_keywords: [] },
+        teams: { channel_scan_teams: [], engagement_team_pattern: "(?!)", mention_sweep: false },
+        podcast: { enabled: false, speech_approved: false }, delivery: { teams: { enabled: false } },
+    });
+    assert.equal(state.hasOneDriveMetadata, false);
+    assert.equal(draft.local_output_folder, undefined);
+    await toolbarAction(get, "defaults");
+    assert.equal(get("defaults-dialog").open, true);
+    assert.match(get("defaults-dialog").textContent, /unsaved/i);
+    await get("defaults-dialog").events.cancel();
+    assert.equal(get("defaults-dialog").open, false);
+    assert.equal(server.binding.snapshot().version, state.version);
+
+    const tenant = fieldControl(get, "/microsoft_tenant_id");
+    tenant.value = "synthetic-tenant";
+    await tenant.events.change();
+    assert.deepEqual(await fs.readdir(dir), []);
+    await get("save").click();
+    assert.equal(get.visible("overwrite-warning"), false);
+    await get("reviewed").click();
+    await get("confirm-save").click();
+    assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), { ...draft, microsoft_tenant_id: tenant.value });
+});
+
+test("Create with defaults warns before resetting operational settings and preserves personal settings through Save", async (t) => {
+    const original = {
+        ...example, mode: "persist", timezone: "Asia/Tokyo", microsoft_tenant_id: "synthetic-tenant",
+        todo: { ...example.todo, target_list: "My tasks" }, custom: { keep: true },
+        scan: { ...example.scan, overlap_hours: 1, custom: 42 },
+        decisions: { ...example.decisions, max_new_per_run: 1 }, retention: { ...example.retention, runs_days: 60 },
+        podcast: { ...example.podcast, speech_approved: true }, delivery: { teams: { enabled: true, include_podcast_link: false } },
+    };
+    const { get, requests, server, file, dir } = await httpUi(t, original);
+    await get("commands").click();
+    await get("command-results").children.find(button => button.textContent === "Create with defaults").click();
+    assert.equal(get("defaults-dialog").open, true);
+    assert.match(get("defaults-dialog").textContent, /config\.json already exists/i);
+    assert.match(get("defaults-dialog").textContent, /replaces scan, decision and retention settings/i);
+    assert.match(get("defaults-dialog").textContent, /dry run.*turns off.*Teams delivery/is);
+    await get("cancel-defaults").click();
+    assert.equal(get("defaults-dialog").open, false);
+    assert.deepEqual(requests.map(r => r.route), ["/api/state"]);
+    assert.deepEqual(JSON.parse(server.binding.snapshot().text), original);
+
+    const timezone = fieldControl(get, "/timezone");
+    timezone.value = "UTC";
+    await timezone.events.change();
+    await previewDiff(get);
+    const prior = server.binding.snapshot();
+    await toolbarAction(get, "reload");
+    await toolbarAction(get, "defaults");
+    assert.equal(get("defaults-dialog").open, true);
+    assert.equal(server.binding.snapshot().version, prior.version);
+    await get("confirm-defaults").click();
+    assert.equal(get("defaults-dialog").open, false);
+    const next = server.binding.snapshot();
+    assert.equal(next.file, file);
+    assert.equal(next.version, prior.version + 1);
+    assert.equal(get.visible("diff"), false);
+    assert.deepEqual(JSON.parse(next.text), {
+        ...original, mode: "dry_run", timezone: "UTC",
+        scan: { ...example.scan, custom: 42 }, decisions: example.decisions, retention: example.retention,
+        teams: { ...original.teams, mention_sweep: false }, podcast: { ...original.podcast, enabled: false, speech_approved: false },
+        delivery: { teams: { enabled: false, include_podcast_link: false } },
+    });
+    await toolbarAction(get, "reload");
+    assert.equal(server.binding.snapshot().version, next.version);
+    await get("save").click();
+    assert.match(get("overwrite-warning").textContent, /replace.*config\.json.*backup/i);
+    assert.equal(get("confirm-save").disabled, true);
+    assert.deepEqual(await fs.readdir(dir), ["config.json"]);
+    assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")), original);
+    await get("reviewed").click();
+    await get("confirm-save").click();
+    assert.equal(await fs.readFile(file, "utf8"), next.text);
+    assert.equal(await fs.readFile(path.join(dir, server.binding.snapshot().backup), "utf8"), serialize(original));
+});
+
+test("Create with defaults warns even for an existing empty object and rejects stale confirmation", async (t) => {
+    const { get, server, file, requests } = await httpUi(t, {});
+    await toolbarAction(get, "defaults");
+    assert.equal(get("defaults-dialog").open, true);
+    await get("close-defaults").click();
+    assert.equal(get("defaults-dialog").open, false);
+    assert.deepEqual(requests.map(r => r.route), ["/api/state"]);
+    await toolbarAction(get, "defaults");
+    assert.equal(get("defaults-dialog").open, true);
+    const current = server.binding.snapshot();
+    await server.binding.mutate("edit", { ...current, edits: [{ keys: ["mode"], op: "set", value: "persist" }] });
+    await get("confirm-defaults").click();
+    assert.equal(get("defaults-dialog").open, false);
+    assert.match(get("messages").textContent, /changed|Start again/);
+    assert.deepEqual(JSON.parse(server.binding.snapshot().text), { mode: "persist" });
+    assert.equal(requests.filter(r => r.route === "/api/edit").length, 1);
+    assert.equal(await fs.readFile(file, "utf8"), serialize({}));
+});
+
+test("Create with defaults cannot replace malformed JSON or unapplied input", async (t) => {
+    const { get, file, requests } = await httpUi(t, "{");
+    await get("options").click();
+    assert.equal(get("defaults").disabled, true);
+    assert.equal(await fs.readFile(file, "utf8"), "{");
+    await fs.writeFile(file, serialize(example));
+    await toolbarAction(get, "reload");
+    const number = fieldControl(get, "/scan/overlap_hours");
+    number.value = "";
+    await number.events.change();
+    await get("options").click();
+    assert.equal(get("defaults").disabled, true);
+    assert.equal(number.value, "");
+    assert.deepEqual(requests.map(r => r.route), ["/api/state", "/api/discard"]);
 });
 
 test("Save opens a fresh preview, needs exact approval, and Cancel or Escape keeps the draft", async (t) => {

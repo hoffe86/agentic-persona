@@ -64,15 +64,18 @@ export async function canvasUi(fetch, { resizeObserver = true, setup = () => {} 
     };
     // Let React, Fluent focus management and loopback fetches settle. An
     // intentionally unresolved test request must not block Cancel interaction.
-    async function settle() {
+    async function settle(waitForSave = false) {
         let unchanged = 0, previous = -1;
         for (let i = 0; i < 80; i++) {
             await new Promise(resolve => setTimeout(resolve, 2));
+            // Save can still be rechecking DATA or refreshing the draft after a failed write.
+            if (waitForSave && document.querySelector('.canvas[aria-busy="true"]')) continue;
             if (completed === previous) unchanged++; else unchanged = 0;
             previous = completed;
             if ((!active && unchanged >= 3) || unchanged >= 15) break;
         }
         if (errors.length) throw errors.shift();
+        if (waitForSave) nodeAssert.equal(document.querySelector(".canvas").getAttribute("aria-busy"), "false", "Save did not finish");
     }
     // Array helpers keep the old tests' collection syntax while every returned
     // object remains an actual DOM node from Fluent's render.
@@ -99,7 +102,7 @@ export async function canvasUi(fetch, { resizeObserver = true, setup = () => {} 
     const nativeClick = window.HTMLElement.prototype.click;
     window.HTMLElement.prototype.click = function () {
         if (!this.disabled) { this.focus(); nativeClick.call(this); }
-        return settle();
+        return settle(this.id === "confirm-save");
     };
     Object.defineProperty(window.HTMLElement.prototype, "tag", { get() { return this.tagName.toLowerCase(); } });
     Object.defineProperty(window.HTMLElement.prototype, "open", { configurable: true, get() {

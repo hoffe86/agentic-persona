@@ -12,29 +12,23 @@ description: >-
 
 # Daily Briefing
 
-The briefing is a file-based workflow. This skill binds the run and executes
-four phase files in order; the phase files are the rules. Read them completely
-just before each phase and follow them exactly. They replace rules, task
-decisions and conventions from earlier runs, conversation summaries and
-memories.
+Follow the [local runner](references/run-local.md). Read each phase file in
+full just before its phase. These rules supersede earlier runs, conversation
+summaries and memories.
 
 ## Bindings
 
-Bind `SKILL` to this skill's harness-provided base directory and
-`RULES` to `SKILL\references`. Do not require a plugin path from the caller or
-search for another plugin copy. A missing harness base directory stops the run.
-Use preloaded skill content for hand-offs. Outside the preloading agent, use
-the harness `skill` tool for a needed skill not yet in context.
-Links below locate documentation, not a way to load skills.
+Bind `SKILL` to this skill's harness-provided base directory and `RULES` to
+`SKILL\references`. Stop on missing bindings; never ask for, search for or
+guess paths. Use this plugin's preloaded skills for hand-offs. Outside the
+agent, use the harness `skill` tool for missing skills, not file reads.
 
-| Binding | Value |
-|---|---|
-| `SKILL` | This skill's harness-provided base directory. |
-| `RULES` | `SKILL\references`. |
-| `DATA` | Private folder outside any repository with `config.json`. |
+Resolve the private DATA folder once before phase 1:
+`& "<SKILL>\scripts\resolve-data.ps1" -RequireConfig`. Use only the returned
+folder. On failure, stop and report the error. For missing config, direct
+the user to the config canvas.
 
-Missing bindings stop the run. Never search for DATA. Never print config,
-state or source content in chat. Check a config only with
+Never print config, state or source content in chat. Check a config only with
 `python "<SKILL>\..\..\configuration\validate_config.py" "<DATA>\config.json"`.
 
 ## Phases
@@ -47,16 +41,8 @@ state or source content in chat. Check a config only with
 | 3 Persist tasks | [phase-3-persist-tasks.md](references/phase-3-persist-tasks.md) | To Do tasks (persist mode only), write journal, `03-persist.json` |
 | 4 Publish | [phase-4-publish-briefing.md](references/phase-4-publish-briefing.md), [briefing-template.md](references/briefing-template.md), [podcast skill](../daily-briefing-podcast/SKILL.md), [teams-delivery.md](references/teams-delivery.md) | Report, podcast sidecars, optional Teams post, state, outcome summary |
 
-Local hosts follow [run-local.md](references/run-local.md).
 Each phase reads its inputs from files, not from the conversation. Phases 1–3
 output one status line. Phase 4 always runs and outputs the outcome summary.
 Offline helpers: [todo_ui.py](scripts/todo_ui.py) checks normalized To Do
 evidence; [delivery_record.py](scripts/delivery_record.py) checks Teams
 delivery records.
-
-Use `todo_ui.py resolve-lists` in collection and phase 3: targets require a
-strict case-sensitive exact name; read-only evidence uses trimmed, casefolded
-names and optional `todo.evidence_list_aliases`. Require one unambiguous match,
-retain observed names and diagnostics, and block writes on resolution gaps.
-An LLM may suggest an unresolved evidence name in the briefing only; never
-accept it automatically or change configuration.

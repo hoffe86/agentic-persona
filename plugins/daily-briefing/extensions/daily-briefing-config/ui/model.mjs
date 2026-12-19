@@ -2,13 +2,39 @@
 // metadata handles, validation and writes. Mutations are never retried.
 import { catalogSource } from "../shared/catalog-sources.mjs";
 
+// Canvas presets only. The setup example also contains synthetic identities and links.
+const operationalDefaults = {
+    "/mode": "dry_run",
+    "/scan/overlap_hours": 6, "/scan/max_days": 30, "/scan/first_run_days": 14,
+    "/scan/max_bodies_per_run": 200, "/scan/calendar_back_days": 7, "/scan/calendar_ahead_days": 14,
+    "/decisions/expire_working_days": 10, "/decisions/max_likely_done_per_run": 3, "/decisions/max_new_per_run": 8,
+    "/retention/state_items_days": 180, "/retention/runs_days": 14,
+    "/teams/mention_sweep": false, "/podcast/enabled": false, "/podcast/speech_approved": false,
+    "/delivery/teams/enabled": false,
+};
+
+function defaultEdits(fields) {
+    const initial = {
+        "/timezone": Intl.DateTimeFormat().resolvedOptions().timeZone,
+        "/todo/target_list": "Daily Briefing",
+        "/teams/engagement_team_pattern": "(?!)",
+    };
+    const edits = [];
+    for (const { pointer, keys, required, type, set } of fields) {
+        let value = operationalDefaults[pointer];
+        if (value === undefined && required && !set) value = type === "array" ? [] : initial[pointer];
+        if (value !== undefined) edits.push({ keys, op: "set", value });
+    }
+    return edits;
+}
+
 export function createModel(fetcher, token) {
     let revision = 0;
     const listeners = new Set();
     const m = {
         state: null, busy: false, pending: new Map(), pins: new Set(), tab: "general",
-        view: "fields", search: "", dialog: null, message: "", localText: "", localHandle: null,
-        localStatus: "", connections: [], connectionHandle: null, connectionName: "", picker: null,
+        view: "fields", search: "", dialog: null, message: "",
+        connections: [], connectionHandle: null, connectionName: "", picker: null,
         onlineRoots: [], onlineChildren: new Map(), onlineOpen: new Set(), selected: null, loadingFolder: null,
         folderError: "", list: null, catalog: null, catalogBusy: false, catalogStatus: "",
         catalogConnections: [], catalogConnection: null, catalogConnectionName: "", catalogContext: null,
@@ -25,8 +51,8 @@ export function createModel(fetcher, token) {
     m.identity = (value = m.state) => JSON.stringify([value?.file, value?.version, value?.hash, value?.bindingRevision, value?.selectionRevision]);
     m.revisions = () => ({ version: m.state.version, bindingRevision: m.state.bindingRevision, selectionRevision: m.state.selectionRevision });
     m.hasPending = () => m.pending.size > 0 || Boolean(m.list);
-    m.saveDisabled = () => !m.state || m.busy || m.hasPending() || Boolean(m.picker) ||
-        Boolean(m.state.parseError) || m.state.errors.length > 0 || !m.state.dirty;
+    m.draftBlocked = () => !m.state || m.busy || m.hasPending() || Boolean(m.picker || m.state.parseError);
+    m.saveDisabled = () => m.draftBlocked() || m.state.errors.length > 0 || !m.state.dirty;
     m.confirmDisabled = () => m.saveDisabled() || !m.reviewed || !m.reviewedHash ||
         m.reviewedHash !== m.state.hash || m.saveIdentity !== m.identity();
     m.call = async (method, route, body) => {
@@ -138,12 +164,33 @@ export function createModel(fetcher, token) {
         return m.run(async () => {
             const saved = await m.mutate("save", { reviewedHash: m.reviewedHash });
             m.closeSave(); m.apply(saved);
-            m.message = saved.backup ? `Saved. Previous file kept as ${saved.backup}.` : "Saved.";
+            m.message = [saved.backup ? `Saved. Previous file kept as ${saved.backup}.` : "Saved.", ...saved.warnings].join("\n");
         });
     };
     m.open = name => { m.dialog = name; m.emit(); };
     m.close = () => { m.dialog = null; m.emit(); };
     m.closeSave = () => { m.saveRequest++; m.clearPreview(); m.close(); };
+    m.openDefaults = () => {
+        if (m.draftBlocked()) return;
+        m.defaultsRevision = m.revisions();
+        // An untouched new file is already marked dirty.
+        if (m.state.exists || m.state.fields.some(field => field.set)) return m.open("defaults");
+        return m.applyDefaults();
+    };
+    m.applyDefaults = () => {
+        if (m.draftBlocked()) return;
+        m.close();
+        return m.run(async () => {
+            const next = await m.mutate("edit", { edits: defaultEdits(m.state.fields) }, m.defaultsRevision);
+            m.discardArmed = false;
+            m.view = "fields"; m.tab = "general"; m.search = "";
+            m.apply(next);
+            if (next.errors.length === 1 && next.errors[0].startsWith("/microsoft_tenant_id:")) {
+                m.message = "Choose or enter your Microsoft tenant ID before saving.";
+                m.focusId = "field-microsoft_tenant_id";
+            } else if (!m.message) m.message = "Defaults applied to the draft. Review the settings before saving.";
+        });
+    };
     m.reload = () => {
         if ((m.state.dirty || m.hasPending()) && !m.discardArmed) {
             m.discardArmed = true; m.message = "Click again to discard unsaved changes and reload from disk."; m.emit(); return;
@@ -321,14 +368,6 @@ export function createModel(fetcher, token) {
     m.clearBrowser = () => {
         m.onlineRoots = []; m.onlineChildren.clear(); m.onlineOpen.clear(); m.selected = null; m.loadingFolder = null;
     };
-    m.validateLocal = () => m.run(async () => {
-        const result = await m.folderAction("validate-local", { directory: m.localText });
-        m.localHandle = result.local.handle; m.localStatus = `Validated: ${result.local.directory}`;
-    });
-    m.useLocal = dirtyChoice => m.run(async () => {
-        await m.folderAction("use-local", { handle: m.localHandle, dirtyChoice });
-        m.localHandle = null; m.connectionHandle = null; m.clearBrowser(); m.connections = []; m.localStatus = "";
-    });
     m.openFolders = () => {
         if (m.busy || m.hasPending() || m.state.parseError || m.picker) return;
         m.picker = { closing: false }; m.clearPreview(); m.clearBrowser();
@@ -402,7 +441,7 @@ export function createModel(fetcher, token) {
         m.tenant.ticket++; m.tenant.loading = false; m.close();
     };
     m.start = () => m.run(async () => {
-        m.apply(await m.call("GET", "/api/state")); m.localText = m.state.dataDirectory ?? "";
+        m.apply(await m.call("GET", "/api/state"));
     });
     return m;
 }

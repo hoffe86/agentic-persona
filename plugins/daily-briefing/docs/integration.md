@@ -42,16 +42,15 @@ apply.
 
 Installing the plugin activates nothing: there is no schedule, automation,
 connector registration, Teams relay or private configuration in the package.
-The Copilot host operator supplies DATA, sets tool permissions and, if wanted,
-a schedule.
+The Copilot host operator sets tool permissions and, if wanted, a schedule.
+The canvas and skills resolve the same private DATA folder.
 
 ```mermaid
 flowchart LR
     H[Copilot desktop / GitHub Copilot] -->|loads| PR[Installed plugin]
-    H -->|binds| D[(DATA<br/>private, outside repos)]
     PR --> AG[Agent + skills<br/>harness base directory]
     PR -.optional.-> CV[config canvas]
-    AG --> D
+    AG -->|resolves| D[(DATA<br/>private, outside repos)]
     CV -->|explicit save| D
 ```
 
@@ -77,12 +76,14 @@ works on every host and is the reference behaviour.
 ### Config canvas
 
 `extensions/daily-briefing-config` contributes the `daily-briefing-config`
-canvas for hosts that render extension canvases. Open it with
-`{ "configPath": "<absolute DATA path>/config.json" }`, or omit the input.
-An unbound canvas asks for the absolute path in the host's native input dialog;
-it never searches for DATA or chooses a default file. Cancelling opens no file.
-Reopening the same panel without input reuses its bound file. Hosts without
-native input dialogs require an explicit `configPath`.
+canvas for hosts that render extension canvases. Open it without input. It
+edits `config.json` only in the [standard DATA folder](configuration.md#file-location-and-startup-settings).
+Without `config.json` the canvas opens a new
+configuration; only an approved Save creates the DATA folder and the file.
+Reopening the same panel reuses its bound file.
+
+**Callers upgrading to 0.5.0:** remove `configPath` and open with `{}` or
+no input. Files outside the standard folder are not loaded or moved.
 
 In this repository, `.github/extensions/daily-briefing-config` loads the same
 extension directly from the worktree as a repository canvas. Reload extensions
@@ -132,16 +133,19 @@ npm --prefix plugins\daily-briefing\extensions\daily-briefing-config run build
   code, JSON validation workers, fonts and styles come only from the same
   loopback origin; built-in image glyphs can also use data URLs. External JSON
   schema fetching is disabled.
-- **Local DATA folder:** a separate disclosure below search holds the current
-  configuration path and local DATA selection, independent of tabs and views.
-  Its command opens the disclosure without changing the field search or view.
+- **DATA location:** the header shows the folder as a read-only path.
+- **Create with defaults** in **More options** or **Commands** applies the
+  [starter settings](configuration.md#editing-and-validation) to the draft.
+  If `config.json` exists or the draft contains settings, the canvas asks
+  first. Cancel, Close or Escape keeps the draft unchanged. If another view
+  edits the draft, the canvas rejects the old confirmation.
 - **OneDrive folder section:** a dedicated subsection in **Overview** holds the
-  editable local output folder, read-only web URL and folder IDs, local-link mode
-  and **Choose online folder…**. Output is independent of private DATA. An unset
+  editable local output folder, read-only web URL and folder IDs,
+  **Remove OneDrive link** and **Choose online folder…**. Output is independent of private DATA. An unset
   output folder keeps `DATA/Briefings` and the legacy DATA web mapping.
   Changing the output root clears the old web binding in the draft; the matching
-  online output root needs a new pairing. Save creates no directories or files
-  other than the approved configuration and its backup.
+  online output root needs a new pairing. Save creates no output directories;
+  it writes only a missing DATA folder, the approved configuration and its backup.
   Opening the connection dialog loads available connections asynchronously.
   Its top-right refresh button reloads the list. Choosing a connection opens a
   separate folder-tree dialog with folder icons and its own refresh button.
@@ -149,7 +153,7 @@ npm --prefix plugins\daily-briefing\extensions\daily-briefing-config run build
   confirms the selected folder's correspondence with the displayed local folder,
   updates only the draft and closes the dialog; there is no confirmation checkbox.
   Cancel, Close and Escape discard online selection and invalidate pending results
-  without changing DATA, its validated local selection or the saved file.
+  without changing DATA or the saved file.
   Failed cancellation stays visible in the dialog; late results are discarded.
   There is no separate OneDrive tab. Its command opens the Overview subsection.
 - **Fields:** every supported setting from the schema, shown as set, default
@@ -172,7 +176,7 @@ npm --prefix plugins\daily-briefing\extensions\daily-briefing-config run build
   **Enter** adds the typed item; selecting an item removes it from the dialog.
   **Apply to draft**, or **Save** in a resource picker, changes only the configuration draft. Unapplied field text
   survives navigation and recovery; it blocks Save until applied or explicitly
-  discarded. Stale list intent cannot apply to a changed draft or DATA binding.
+  discarded. Stale list intent cannot apply to a changed draft.
 - **Shared resource picker:** content-independent connection, dialog, tree and
   list controls serve OneDrive folders, mail folders/rules, To Do lists and
   Teams delivery chats/channels. Opening the connection dialog loads metadata
@@ -195,25 +199,25 @@ npm --prefix plugins\daily-briefing\extensions\daily-briefing-config run build
   shows checks and an explicit approval box. Cancel/Escape closes the dialog
   without discarding the draft. Any edit, metadata action or error revokes
   approval. Failed writes refresh revisions without an automatic retry.
-- **Safe write:** an existing file is first copied to a timestamped
-  `config.json.bak-*` beside it; the new text is written to a temporary file
-  and atomically renamed. A file changed on disk since loading is not
-  overwritten.
-- **Path binding:** only an absolute local file named `config.json` in an
-  existing directory outside the plugin; no UNC paths, symbolic links or other
-  files. Inside the canvas, **Validate / Use** accepts a local DATA directory.
-  File and DATA-folder inputs accept surrounding spaces and matching single or
-  double quotes; spaces and quotes inside folder names are preserved.
-  Dirty drafts require Save or explicit Discard; Cancel keeps the old binding.
-  Rebinding loads the other directory's own config, without copying files or
-  changing scheduled callers.
+- **Safe write:** the canvas writes, syncs and closes a private temporary file in
+  DATA. First Save uses a hard link so a competing Save cannot overwrite
+  the new file. If the volume cannot create hard links, the draft stays open;
+  use the [JSON fallback](#json-fallback). For an existing file, the canvas
+  checks for changes, backs it up as `config.json.bak-*` and atomically
+  replaces it. A conflict requires a reload before saving.
+- **Path binding:** only `config.json` in DATA, an absolute local folder
+  outside the plugin and Git checkouts; no UNC paths, traversal, symbolic
+  links or junctions. A `.git` file or directory in DATA or any parent
+  disqualifies that location. Status, Reload and Save recheck the bound
+  location. If it becomes invalid, the canvas keeps the draft without rebinding.
+  A missing DATA folder is created only by an approved Save.
 - **Online pairing:** an explicit connection and online-folder selection,
   followed by the folder dialog's **Save**, resolves the folder's
   canonical URL and stable IDs into the draft. URL/ID fields cannot be edited
   through the generic editor. An explicitly approved Save is still required.
   Connection and tree refreshes read metadata only. Removal through
-  **Use local links** changes only the draft.
-  See [the pairing steps](configuration.md#select-data-and-pair-an-online-folder-in-canvas).
+  **Remove OneDrive link** changes only the draft.
+  See [the pairing steps](configuration.md#pair-an-online-folder-in-canvas).
 - **Isolation:** a loopback-only HTTP server per canvas instance, a random
   bearer token in the URL fragment, Host and Origin checks, JSON-only mutations,
   bounded request size and timeouts, and a strict content security policy.

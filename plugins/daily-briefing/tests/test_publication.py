@@ -14,6 +14,7 @@ import sys
 PLUGIN = Path(__file__).resolve().parents[1]
 SCRIPTS = PLUGIN / "skills/daily-briefing/scripts"
 PREPARE = SCRIPTS / "prepare-publication.ps1"
+RESOLVE = SCRIPTS / "resolve-data.ps1"
 PODCAST = PLUGIN / "skills/daily-briefing-podcast/scripts/publish-podcast.ps1"
 RUN = "2026-12-08"
 sys.path.insert(0, str(SCRIPTS))
@@ -221,6 +222,12 @@ class PublicationTests(unittest.TestCase):
                 self.assertNotEqual(self.prepare(data=value).returncode, 0)
         self.assertFalse((self.data / "Briefings").exists())
 
+    def test_data_inside_the_plugin_is_rejected(self):
+        result = self.prepare(data=PLUGIN / "configuration" / "Daily Briefing")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DATA must live outside the plugin", result.stderr)
+        self.assertEqual(result.stdout.strip(), "")
+
     def test_nonlocal_and_drive_relative_roots_reject_before_filesystem_or_speech(self):
         # All filesystem cmdlets are tripwires. Never inspect a synthetic network root.
         command = r"""
@@ -312,6 +319,175 @@ if ($global:inspections -ne 0 -or $global:externalCalls -ne 0) { throw 'Rejected
         nested.mkdir()
         self.assertNotEqual(self.prepare(data=alias / "nested").returncode, 0)
         self.assertFalse((nested / "Briefings").exists())
+
+
+class DataLocationTests(unittest.TestCase):
+    native_default = os.name == "nt" or sys.platform == "darwin"
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.home = Path(self.temp.name).resolve()
+        base = self.home if os.name == "nt" else self.home / "Library" / "Application Support"
+        self.data = base / "Daily Briefing"
+
+    def resolve(self, *args, **env):
+        environment = dict(os.environ)
+        environment.pop("DAILY_BRIEFING_DATA", None)
+        environment["LOCALAPPDATA" if os.name == "nt" else "HOME"] = str(self.home)
+        environment.update(env)
+        return subprocess.run(
+            ["pwsh", "-NoProfile", "-File", str(RESOLVE), *args],
+            env=environment, capture_output=True, text=True,
+        )
+
+    def check_data_path(self):
+        if self.native_default:
+            return self.resolve()
+        # No native DATA location here. Exercise the same publication guard directly.
+        return subprocess.run(
+            ["pwsh", "-NoProfile", "-Command", ". $env:TEST_PATHS; Assert-BriefingDataPath $env:TEST_DATA"],
+            env={**os.environ, "TEST_PATHS": str(SCRIPTS / "publication-paths.ps1"), "TEST_DATA": str(self.data)},
+            capture_output=True, text=True,
+        )
+
+    def assert_standard_location(self, result):
+        if self.native_default:
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), str(self.data))
+        else:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("no standard DATA folder", result.stderr)
+            self.assertEqual(result.stdout.strip(), "")
+        self.assertFalse(self.data.exists())
+
+    def test_only_the_platform_default_is_used_without_creation(self):
+        self.assert_standard_location(self.resolve())
+
+    def test_stale_variable_cannot_select_an_existing_config(self):
+        other = self.home / "Custom DATA"
+        other.mkdir()
+        config = other / "config.json"
+        config.write_text("{}", encoding="utf-8")
+        for value in (str(other), f' "{other}" ', f"'{other}'"):
+            with self.subTest(value=value):
+                self.assert_standard_location(self.resolve(DAILY_BRIEFING_DATA=value))
+        self.assertEqual(config.read_text(encoding="utf-8"), "{}")
+
+    def test_invalid_stale_variable_does_not_affect_resolution(self):
+        for value in ("  ", "relative", '"  "', "//server.invalid/share", str(PLUGIN)):
+            with self.subTest(value=value):
+                self.assert_standard_location(self.resolve(DAILY_BRIEFING_DATA=value))
+
+    def test_resolution_does_not_change_the_host_environment(self):
+        result = subprocess.run(
+            ["pwsh", "-NoProfile", "-Command",
+             "$before = $env:DAILY_BRIEFING_DATA; try { & $env:TEST_RESOLVE } finally { "
+             "if ($env:DAILY_BRIEFING_DATA -cne $before) { throw 'Host environment changed' } }"],
+            env={**os.environ, "LOCALAPPDATA": str(self.home), "HOME": str(self.home),
+                 "TEST_RESOLVE": str(RESOLVE), "DAILY_BRIEFING_DATA": str(self.home / "ignored")},
+            capture_output=True, text=True,
+        )
+        self.assert_standard_location(result)
+
+    @unittest.skipUnless(native_default, "Native DATA default")
+    def test_invalid_standard_folder_fails_without_creation(self):
+        file = self.home / "file"
+        file.write_text("{}", encoding="utf-8")
+        key = "LOCALAPPDATA" if os.name == "nt" else "HOME"
+        for base in (file, file / "nested", self.home / ".."):
+            with self.subTest(base=base):
+                result = self.resolve(**{key: str(base)})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout.strip(), "")
+        self.assertEqual(file.read_text(encoding="utf-8"), "{}")
+        self.assertFalse(self.data.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows standard folder")
+    def test_windows_base_with_surrounding_whitespace_is_not_normalized(self):
+        for base in (f" {self.home}", f"{self.home} "):
+            with self.subTest(base=base):
+                result = self.resolve(LOCALAPPDATA=base)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("absolute local path", result.stderr)
+                self.assertEqual(result.stdout.strip(), "")
+        self.assertFalse(self.data.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows standard folder")
+    def test_drive_relative_base_cannot_become_drive_root(self):
+        result = self.resolve(LOCALAPPDATA=self.home.drive)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("absolute local path", result.stderr)
+        self.assertEqual(result.stdout.strip(), "")
+
+    def test_git_directory_in_data_is_rejected(self):
+        (self.data / ".git").mkdir(parents=True)
+        result = self.check_data_path()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Git", result.stderr)
+        self.assertEqual(result.stdout.strip(), "")
+
+    def test_worktree_above_missing_data_is_rejected(self):
+        (self.home / ".git").write_text("gitdir: elsewhere", encoding="utf-8")
+        result = self.check_data_path()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Git", result.stderr)
+        self.assertEqual(result.stdout.strip(), "")
+        self.assertFalse(self.data.exists())
+
+    def test_publication_rechecks_git_ancestry_after_data_resolution(self):
+        data = self.data
+        data.mkdir(parents=True)
+        resolved = self.check_data_path()
+        self.assertEqual(resolved.returncode, 0, resolved.stderr)
+        self.assertEqual(resolved.stdout.strip(), str(data))
+        (self.home / ".git").mkdir()
+
+        # Empty DATA: reading current-run.json would fail before Speech is possible.
+        for script, option, value in (
+                (PREPARE, "-RunId", RUN),
+                (PODCAST, "-BriefingPath", str(data / "Briefings" / RUN / "report.md"))):
+            with self.subTest(script=script.name):
+                result = subprocess.run(
+                    ["pwsh", "-NoProfile", "-File", str(script), "-DataPath",
+                     resolved.stdout.strip(), option, value],
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("outside Git repositories", result.stderr)
+                self.assertEqual(result.stdout.strip(), "")
+                self.assertEqual(list(data.iterdir()), [])
+
+    @unittest.skipUnless(os.name == "nt", "Windows standard folder")
+    def test_missing_local_app_data_fails(self):
+        for env in ({}, {"DAILY_BRIEFING_DATA": str(self.home)}):
+            with self.subTest(env=env):
+                result = self.resolve(LOCALAPPDATA="", **env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("LOCALAPPDATA", result.stderr)
+                self.assertNotIn("DAILY_BRIEFING_DATA", result.stderr)
+                self.assertEqual(result.stdout.strip(), "")
+
+    @unittest.skipUnless(native_default, "Native DATA default")
+    def test_optional_config_must_not_be_a_directory(self):
+        (self.data / "config.json").mkdir(parents=True)
+        result = self.resolve()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("config.json must be a file", result.stderr)
+        self.assertEqual(result.stdout.strip(), "")
+
+    @unittest.skipUnless(native_default, "Native DATA default")
+    def test_require_config_stops_until_the_canvas_saved_config(self):
+        (self.home / "config.json").write_text("{}", encoding="utf-8")
+        result = self.resolve("-RequireConfig", DAILY_BRIEFING_DATA=str(self.home))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("config canvas", result.stderr)
+        self.assertFalse(self.data.exists())
+        self.data.mkdir(parents=True)
+        (self.data / "config.json").write_text("{}", encoding="utf-8")
+        result = self.resolve("-RequireConfig", DAILY_BRIEFING_DATA="relative")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(self.data))
 
 
 class PublicationGuidanceTests(unittest.TestCase):

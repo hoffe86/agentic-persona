@@ -24,8 +24,8 @@ explicitly (see [integration](docs/integration.md)).
 | Docs | [`docs/`](docs/) | [Configuration](docs/configuration.md), [host contract](docs/hosts/README.md), [integration](docs/integration.md). |
 
 On Copilot, the agent's native `skills` field preloads its four skills.
-Callers supply DATA. Resource paths come from the loaded
-skill's base directory, not a caller-supplied plugin path.
+Callers supply no bindings. The plugin resolves DATA automatically. Resource
+paths come from the loaded skill's base directory, not a caller-supplied plugin path.
 
 ```mermaid
 flowchart LR
@@ -93,10 +93,13 @@ resolver checks collection and write preflight; missing or ambiguous lists block
 writes. Unconfirmed LLM suggestions stay in the briefing and never change
 configuration. See [To Do list settings](docs/configuration.md#to-do-lists-todo).
 
-The UI adapter verifies the opened task's pane title and absolute saved date,
-and checkpoints full task records while traversing virtualized lists. Missing
-details block writes even when all row titles are visible. A closed-browser
-fallback makes one supported launch attempt where the host permits it; it does
+The UI adapter verifies the opened task's pane title and checkpoints full
+task records while traversing virtualized lists. Missing required details
+block writes even when all row titles are visible. The adapter reads visible
+dates on open tasks. Only a new task with an explicit deadline requires date
+verification.
+
+A closed-browser fallback makes one supported launch attempt where the host permits it; it does
 not assume a connection, repair setup or approve permissions. See
 [To Do host setup](docs/hosts/README.md#to-do-browser-setup).
 
@@ -109,8 +112,11 @@ not assume a connection, repair setup or approve permissions. See
 | `Briefings/<run_id>/<date>.md` | Default report location when no separate output root is configured; podcast sidecars use the same stem. |
 | `runs/<run_id>/` | Phase results, To Do write journal and delivery record. |
 
-DATA lives outside any repository and outside the installed plugin.
-DATA must already exist. Set `local_output_folder` to publish reports and
+DATA is always `%LOCALAPPDATA%\Daily Briefing` on Windows and
+`~/Library/Application Support/Daily Briefing` on macOS.
+Keep DATA outside repositories and the installed plugin. The config canvas
+creates it on the first approved Save; the run requires it to exist.
+Set `local_output_folder` to publish reports and
 podcast sidecars to `<output folder>/<run_id>/` independently of DATA.
 When omitted, publication uses `DATA/Briefings/<run_id>/`.
 Missing output directories are created at publication time; existing files are
@@ -131,11 +137,15 @@ Monaco loads locally, follows the host theme and keeps a plain-text fallback
 if it cannot load. Optional settings distinguish unset from an
 explicit default. Unsupported properties stay unchanged.
 
+Use **More options → Create with defaults** to start a dry-run draft. Choose
+your Microsoft tenant and check the timezone and To Do list before saving.
+The canvas asks before resetting [settings in an existing draft](docs/configuration.md#editing-and-validation).
+
 **Save configuration…** fetches fresh checks and the exact diff. Check the
 approval box, then confirm Save. Cancel or Escape keeps the draft. Editing,
 folder actions and errors clear approval. Unapplied input survives navigation
 and blocks Save; add list text and Apply, correct invalid JSON, or explicitly
-discard unapplied input in Commands. A stale shared draft or DATA binding
+discard unapplied input in Commands. A stale shared draft
 blocks old dialog intent instead of silently applying it to the new state.
 If a stored list has the wrong type, its dialog offers a replacement list.
 Cancel keeps the original value; Apply replaces it in the draft only.
@@ -153,8 +163,8 @@ several. Existing manual list entries stay unchanged. **Save** changes only the
 draft; Cancel discards the dialog input. Selecting metadata never sends a message
 or writes a task. See [resource selection](docs/configuration.md#choose-mailbox-folders-and-rules-in-canvas).
 
-Expand **Local DATA folder** below search to select another local DATA directory
-with **Validate / Use**. **Overview → OneDrive folder → Choose online folder…**
+The canvas header shows the DATA folder; there is no path input.
+**Overview → OneDrive folder → Choose online folder…**
 opens a dialog that loads available Microsoft 365 / WorkIQ connections
 asynchronously. Choose a connection to open the Fluent folder tree with folder
 icons. Each dialog has its own refresh button. **Save** in the folder dialog
@@ -169,7 +179,7 @@ Cancel remains available during a lookup; an SDK call already in progress
 holds its shared operation slot until it settles. A failed Save keeps the draft
 and clears approval, without retrying the write. Reload from disk requires a
 second click to discard unsaved work.
-See [folder pairing](docs/configuration.md#select-data-and-pair-an-online-folder-in-canvas).
+See [folder pairing](docs/configuration.md#pair-an-online-folder-in-canvas).
 
 ## Key rules
 
