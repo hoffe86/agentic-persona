@@ -37,6 +37,49 @@ function Assert-BriefingLocalPath([string]$Path) {
     return $full
 }
 
+function Assert-BriefingDataPath([string]$Path) {
+    $data = Assert-BriefingLocalPath $Path
+    $plugin = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "../../..")).TrimEnd('\', '/')
+    $inside = $plugin + [IO.Path]::DirectorySeparatorChar
+    if ($data.TrimEnd('\', '/') -eq $plugin -or $data.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "DATA must live outside the plugin."
+    }
+    # A linked worktree has a .git file, not a directory. DATA itself need not exist yet.
+    for ($dir = [IO.DirectoryInfo]::new($data); $dir; $dir = $dir.Parent) {
+        if (Test-Path -LiteralPath $dir.FullName -PathType Leaf -ErrorAction Stop) {
+            throw "DATA and its parents must be folders."
+        }
+        if (Test-Path -LiteralPath (Join-Path $dir.FullName ".git") -ErrorAction Stop) {
+            throw "DATA must live outside Git repositories."
+        }
+    }
+    return $data
+}
+
+# Keep selection in sync with the config canvas's dataFolder.
+function Resolve-BriefingDataPath([switch]$RequireConfig) {
+    if ([IO.Path]::DirectorySeparatorChar -eq '\') {
+        $base = $env:LOCALAPPDATA
+        if ([string]::IsNullOrWhiteSpace($base)) { throw "LOCALAPPDATA is not set." }
+        if ($base -notmatch '^[A-Za-z]:[\\/]' -or $base -match '\s$') {
+            throw "LOCALAPPDATA must be an absolute local path without surrounding whitespace."
+        }
+        $candidate = [IO.Path]::Combine($base, "Daily Briefing")
+    } elseif ((Get-Variable IsMacOS -ValueOnly -ErrorAction SilentlyContinue) -eq $true) {
+        if (-not $HOME) { throw "The home directory is unavailable." }
+        $candidate = [IO.Path]::Combine($HOME, "Library/Application Support/Daily Briefing")
+    } else {
+        throw "This platform has no standard DATA folder."
+    }
+    $data = Assert-BriefingDataPath $candidate
+    $configPath = Assert-BriefingLocalPath (Join-Path $data "config.json")
+    if (Test-Path -LiteralPath $configPath -PathType Container) { throw "config.json must be a file." }
+    if ($RequireConfig -and -not (Test-Path -LiteralPath $configPath -PathType Leaf)) {
+        throw "DATA is not set up. Open the Daily Briefing config canvas and save the configuration."
+    }
+    return $data
+}
+
 function Assert-BriefingRunId([string]$RunId) {
     if ($RunId -cnotmatch '^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-[0-9]{6})?$') {
         throw "Invalid current run id."
@@ -51,7 +94,7 @@ function Assert-BriefingRunId([string]$RunId) {
 }
 
 function Get-BriefingPublicationLayout([string]$DataPath) {
-    $data = Assert-BriefingLocalPath $DataPath
+    $data = Assert-BriefingDataPath $DataPath
     if (-not (Test-Path -LiteralPath $data -PathType Container)) {
         throw "Configured DATA must already exist."
     }

@@ -93,6 +93,7 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual([c["id"] for c in manifest["canvases"]], ["daily-briefing-config"])
         self.assertEqual({a["name"] for a in manifest["canvases"][0]["actions"]}, {"status", "validate"})
         self.assertTrue((root / "extension.mjs").is_file())
+        self.assertTrue((root / "server/data-location.mjs").is_file())
         package = json.loads((root / "package.json").read_text(encoding="utf-8"))
         self.assertTrue(package["private"])
         self.assertIn("@fluentui/react-components", package["dependencies"])
@@ -104,6 +105,42 @@ class ManifestTests(unittest.TestCase):
 
 
 class DocumentationTests(unittest.TestCase):
+    def test_all_skills_resolve_data_from_their_own_base_directory(self):
+        resolver = PLUGIN / "skills/daily-briefing/scripts/resolve-data.ps1"
+        self.assertTrue(resolver.is_file())
+        for name in SKILLS:
+            with self.subTest(skill=name):
+                base = PLUGIN / "skills" / name
+                text = (base / "SKILL.md").read_text(encoding="utf-8")
+                calls = re.findall(r'`& "<SKILL>\\([^"]*resolve-data\.ps1)"( -RequireConfig)?`', text)
+                self.assertEqual(len(calls), 1)
+                relative, required = calls[0]
+                self.assertEqual(base.joinpath(*relative.split("\\")).resolve(), resolver)
+                self.assertEqual(bool(required), name in {"daily-briefing", "daily-briefing-podcast"})
+
+    def test_research_uses_optional_config_only_for_standalone_requests(self):
+        research = (PLUGIN / "skills/briefing-source-research/SKILL.md").read_text(encoding="utf-8")
+        contract = " ".join(research.split("## Request contract")[1].split("## Coverage states")[0].split())
+        standalone, delegated = contract.split("**Research for `daily-briefing` or `daily-agenda`:**")
+        self.assertIn("resolve-data.ps1", standalone)
+        self.assertIn("<DATA>\\config.json", standalone)
+        self.assertIn("continue without config", standalone)
+        self.assertIn("Do not resolve DATA or reload config", delegated)
+        self.assertNotIn("When DATA is supplied", contract)
+
+    def test_agenda_links_both_chat_templates_without_preloading_them(self):
+        root = PLUGIN / "skills/daily-agenda"
+        skill = (root / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("references/agenda-templates.md#daily", skill)
+        self.assertIn("references/agenda-templates.md#weekly", skill)
+        templates = (root / "references/agenda-templates.md").read_text(encoding="utf-8")
+        daily, weekly = templates.split("## Weekly\n")
+        self.assertIn("Agenda for {Weekday", daily)
+        self.assertIn("Week of {DD", weekly)
+        self.assertIn("{Coverage notes", daily)
+        self.assertIn("{Coverage notes", weekly)
+        self.assertNotIn("{Coverage notes", skill)
+
     def test_todo_ui_prefers_desktop_and_keeps_safe_browser_fallback(self):
         rules = PLUGIN / "skills/daily-briefing/references"
         contract = " ".join((rules / "todo-browser.md").read_text(encoding="utf-8").split())
@@ -274,6 +311,24 @@ class DocumentationTests(unittest.TestCase):
         for path in files(include_self=False):
             with self.subTest(path=path.relative_to(PLUGIN)):
                 self.assertNotIn("skills/ssml-generation", path.read_text(encoding="utf-8-sig").replace("\\", "/"))
+
+    def test_podcast_deferred_procedures_keep_run_data_out_of_standalone_audio(self):
+        root = PLUGIN / "skills/daily-briefing-podcast"
+        skill = (root / "SKILL.md").read_text(encoding="utf-8")
+        for section in ("spoken-german", "automation", "standalone"):
+            self.assertIn(f"references/ssml-generation.md#{section}", skill)
+        self.assertNotIn("-SpeechApproved", skill)
+        guide = (root / "references/ssml-generation.md").read_text(encoding="utf-8")
+        automation, standalone = guide.split("## Automation\n")[1].split("## Standalone\n")
+        guardrail = automation.split("```powershell\n")[1].split("```")[0]
+        self.assertIn("Test-BriefingSsmlFile.ps1", guardrail)
+        self.assertIn("-DataPath $DATA", guardrail)
+        self.assertIn("publish-podcast.ps1", automation)
+        self.assertNotIn("synthesize.ps1", automation)
+        self.assertIn("Test-BriefingSsmlFile.ps1", standalone)
+        self.assertNotIn("-DataPath", standalone)
+        self.assertIn("synthesize.ps1", standalone)
+        self.assertIn("-SpeechApproved", standalone)
 
     def test_local_hosts_use_harness_paths_without_adapter_bindings(self):
         skill_root = PLUGIN / "skills/daily-briefing"

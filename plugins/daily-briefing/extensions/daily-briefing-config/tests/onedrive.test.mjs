@@ -49,14 +49,14 @@ function sdk(overrides = {}) {
     return { session: { rpc: { mcp: api } }, api, calls };
 }
 async function fixture(t, options = {}) {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), "db-folder-"));
+    const directory = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), "db-folder-"));
     t.after(() => fs.rm(directory, { force: true, recursive: true }));
     const file = path.join(directory, "config.json");
     const value = { ...structuredClone(example), custom: { keep: true } };
     await fs.writeFile(file, serialize(value));
     const store = await createStore(file, schema);
     const mock = sdk(options.overrides);
-    const binding = createBinding(store, { session: mock.session, pluginRoot, ...options });
+    const binding = createBinding(store, { session: mock.session, ...options });
     t.after(() => binding.close());
     const act = (action, input = {}) => binding.action(action, { ...rev(binding), ...input });
     return { directory, file, value, store, binding, act, ...mock };
@@ -323,40 +323,6 @@ test("local DATA input trims whitespace and matching quotes using Windows and ma
     assert.throws(() => localDataConfigPath('  " "  ', path.posix), { code: "path_invalid" });
 });
 
-test("local Validate accepts a quoted DATA path without rebinding or writing the config", async (t) => {
-    const f = await fixture(t);
-    const before = await fs.readFile(f.file, "utf8");
-    const result = await f.act("validate-local", { directory: ` \t"${f.directory}" \n` });
-    assert.equal(result.local.directory, await fs.realpath(f.directory));
-    assert.equal(f.binding.file, f.file);
-    assert.equal(f.store.snapshot().dirty, false);
-    assert.equal(await fs.readFile(f.file, "utf8"), before);
-});
-
-test("local Validate/Use keeps dirty drafts until explicit discard; Cancel preserves binding and files", async (t) => {
-    const f = await fixture(t);
-    const second = path.join(f.directory, "second");
-    await fs.mkdir(second);
-    const secondFile = path.join(second, "config.json");
-    await fs.writeFile(secondFile, serialize({ ...example, timezone: "UTC" }));
-    const secondStore = await createStore(secondFile, schema);
-    const binding = createBinding(f.store, { pluginRoot, getStore: async () => secondStore });
-    t.after(() => binding.close());
-    await binding.mutate("edit", { ...rev(binding), edits: [{ op: "set", keys: ["timezone"], value: "changed" }] });
-    const local = await binding.action("validate-local", { ...rev(binding), directory: second });
-    await assert.rejects(binding.action("use-local", { ...rev(binding), handle: local.local.handle }), { code: "dirty_draft" });
-    await binding.action("cancel", rev(binding));
-    assert.equal(binding.file, f.file);
-    assert.equal(binding.snapshot().dirty, true);
-    await assert.rejects(binding.action("use-local", { ...rev(binding), handle: local.local.handle, dirtyChoice: "discard" }), { code: "selection_stale" });
-    const validated = await binding.action("validate-local", { ...rev(binding), directory: second });
-    await binding.action("use-local", { ...rev(binding), handle: validated.local.handle, dirtyChoice: "discard" });
-    assert.equal(binding.file, secondFile);
-    assert.equal(binding.snapshot().fields.find((v) => v.pointer === "/timezone").value, "UTC");
-    assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
-    assert.equal(f.store.snapshot().dirty, false);
-});
-
 function deferred() {
     let resolve;
     const promise = new Promise((r) => { resolve = r; });
@@ -380,7 +346,7 @@ for (const boundary of ["mailbox", "OneDrive"]) {
         };
         t.after(() => pending.resolve());
         const firstStore = stores.get(file);
-        const first = await startServer(firstStore, { session: f.session, pluginRoot });
+        const first = await startServer(firstStore, { session: f.session });
         t.after(() => first.close());
         const firstBinding = first.binding;
         const catalog = boundary === "mailbox" ?
@@ -402,7 +368,7 @@ for (const boundary of ["mailbox", "OneDrive"]) {
         assert.notEqual(reopenedStore, firstStore);
         let newCalls = 0;
         const reopenedSdk = sdk({ async listConfigured() { newCalls++; return configured; } });
-        const reopened = await startServer(stores.get(reopenedFile), { session: reopenedSdk.session, pluginRoot });
+        const reopened = await startServer(stores.get(reopenedFile), { session: reopenedSdk.session });
         t.after(() => reopened.close());
         const binding = reopened.binding;
         const before = binding.snapshot();
@@ -436,7 +402,7 @@ test("single operation per shared store, cancellation and close suppress late SD
     f.api.callTool = async () => { started.resolve(); return pending.promise; };
     const lookup = f.act("confirm", { correspond: true });
     await started.promise;
-    const other = createBinding(f.store, { session: f.session, pluginRoot });
+    const other = createBinding(f.store, { session: f.session });
     await assert.rejects(other.action("connections", rev(other)), { code: "metadata_busy" });
     await f.act("cancel");
     await assert.rejects(lookup, { code: "metadata_cancelled" });
@@ -480,33 +446,9 @@ test("timeout has no retries, holds the shared lease until settlement and ignore
     assert.equal(next.connections.length, 1);
     assert.equal(calls, 1);
 });
-test("rebind during lookup cancels old work without moving configuration", async (t) => {
-    const f = await fixture(t);
-    const second = path.join(f.directory, "second");
-    await fs.mkdir(second);
-    const target = await createStore(path.join(second, "config.json"), schema);
-    const binding = createBinding(f.store, { session: f.session, pluginRoot, getStore: async () => target });
-    t.after(() => binding.close());
-    const act = (action, input = {}) => binding.action(action, { ...rev(binding), ...input });
-    const local = await act("validate-local", { directory: second });
-    const selected = await browse({ act });
-    const pending = deferred();
-    const started = deferred();
-    f.api.callTool = async () => { started.resolve(); return pending.promise; };
-    const lookup = act("children", { handle: selected.root });
-    await started.promise;
-    const cancelled = assert.rejects(lookup, { code: "metadata_cancelled" });
-    await act("use-local", { handle: local.local.handle });
-    await cancelled;
-    pending.resolve(envelope({ value: [item("child")] }));
-    await new Promise(setImmediate);
-    assert.equal(binding.file, path.join(second, "config.json"));
-    assert.equal(binding.snapshot().exists, false);
-    assert.deepEqual(await fs.readdir(second), []);
-});
 test("authenticated loopback startup and folder routes preserve transport and conflict protections", async (t) => {
     const f = await fixture(t);
-    const server = await startServer(f.store, { session: f.session, pluginRoot });
+    const server = await startServer(f.store, { session: f.session });
     t.after(() => server.close());
     const request = (action, body) => fetch(`${server.origin}/api/folders/${action}`, {
         method: "POST", headers: { Authorization: `Bearer ${server.token}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -532,6 +474,15 @@ test("authenticated loopback startup and folder routes preserve transport and co
     const current = rev(server.binding);
     const local = await request("local-links", current);
     assert.equal(local.status, 200);
+    const draft = server.binding.snapshot();
+    assert.equal(draft.dirty, true);
+    const input = { ...rev(server.binding), directory: path.join(f.directory, "other") };
+    assert.equal((await request("validate-local", input)).status, 404);
+    assert.equal((await request("use-local", input)).status, 404);
+    assert.equal(server.binding.file, f.file);
+    assert.deepEqual(server.binding.snapshot(), draft);
+    assert.deepEqual(await fs.readdir(f.directory), ["config.json"]);
+    assert.equal(await fs.readFile(f.file, "utf8"), serialize(f.value));
     const preview = await server.binding.mutate("preview", rev(server.binding));
     await fs.writeFile(f.file, serialize({ ...f.value, externallyChanged: true }));
     await assert.rejects(server.binding.mutate("save", { ...rev(server.binding), reviewedHash: preview.hash }), { code: "stale" });
@@ -559,13 +510,6 @@ test("authenticated loopback startup and folder routes preserve transport and co
         pending.resolve(envelope({ value: [item("child")] }));
         await new Promise(setImmediate);
         assert.equal(f.store.snapshot().dirty, false);
-    });
-    test("local Validate rejects missing, plugin and network roots without changing binding", async (t) => {
-        const f = await fixture(t);
-        await assert.rejects(f.act("validate-local", { directory: path.join(f.directory, "missing") }), { code: "path_invalid" });
-        await assert.rejects(f.act("validate-local", { directory: pluginRoot }), { code: "path_invalid" });
-        await assert.rejects(f.act("validate-local", { directory: "//server/share" }), { code: "path_invalid" });
-        assert.equal(f.binding.file, f.file);
     });
     test("only backend handles select folders; browser tool names, IDs and paths cannot become calls", async (t) => {
         const f = await fixture(t);
@@ -630,19 +574,12 @@ test("authenticated loopback startup and folder routes preserve transport and co
         assert.equal(JSON.parse(await fs.readFile(f.file, "utf8")).onedrive_web_folder, "https://example.invalid/root");
         assert.equal(get("save").disabled, true);
     });
-    test("Canvas UI requires local validation, preserves binding on Cancel, and shows lookup failures", async (t) => {
-        const f = await fixture(t, { getStore: file => createStore(file, schema) });
+    test("Canvas UI Cancel keeps the binding and shows lookup failures", async (t) => {
+        const f = await fixture(t);
         const get = await ui(f);
-        get("data-directory").value = f.directory;
-        await get("data-directory").events.input();
-        await get("validate-local").events.click();
-        assert.equal(get("use-local").disabled, false);
         await get("choose-online-folder").click();
         await get("cancel-folders").events.click();
-        assert.equal(get("use-local").disabled, false);
         assert.equal(f.binding.file, f.file);
-        await get("use-local").click();
-        assert.equal(get("use-local").disabled, true);
         f.api.listConfigured = async () => ({ servers: [] });
         await get("choose-online-folder").click();
         assert.match(get("cloud-status").textContent, /Failed \/ not refreshed/);
@@ -921,85 +858,6 @@ test("Canvas list text survives a rejected edit and cannot silently retry agains
     assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
 });
 
-test("Canvas DATA Validate, Save before Use and Cancel preserve both files until explicit rebinding", async (t) => {
-    let target;
-    const f = await fixture(t, { getStore: async () => target });
-    const second = path.join(f.directory, "second");
-    await fs.mkdir(second);
-    const secondFile = path.join(second, "config.json");
-    const secondValue = { ...example, timezone: "Europe/London" };
-    await fs.writeFile(secondFile, serialize(secondValue));
-    target = await createStore(secondFile, schema);
-    const get = await ui(f);
-    const timezone = fieldControl(get, "/timezone");
-    timezone.value = "UTC";
-    await timezone.events.change();
-    get("data-directory").value = second;
-    await get("data-directory").events.input();
-    await get("validate-local").click();
-    await get("use-local").click();
-    assert.equal(f.binding.file, f.file);
-    assert.match(get("messages").textContent, /Save first/);
-    assert.equal(f.store.snapshot().dirty, true);
-    await get("cancel-folders").click();
-    assert.equal(f.binding.file, f.file);
-    assert.equal(f.store.snapshot().dirty, true);
-    assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
-    await get("validate-local").click();
-    await approveSave(get);
-    await get("use-local").click();
-    assert.equal(f.binding.file, secondFile);
-    assert.equal(fieldControl(get, "/timezone").value, "Europe/London");
-    assert.equal(JSON.parse(await fs.readFile(f.file, "utf8")).timezone, "UTC");
-    assert.deepEqual(JSON.parse(await fs.readFile(secondFile, "utf8")), secondValue);
-    assert.equal(get("reviewed").checked, false);
-});
-
-test("Canvas explicit Discard and use loads the chosen DATA without saving the old draft", async (t) => {
-    let target;
-    const f = await fixture(t, { getStore: async () => target });
-    const second = path.join(f.directory, "second");
-    await fs.mkdir(second);
-    const secondFile = path.join(second, "config.json");
-    await fs.writeFile(secondFile, serialize(example));
-    target = await createStore(secondFile, schema);
-    const get = await ui(f);
-    const timezone = fieldControl(get, "/timezone");
-    timezone.value = "UTC";
-    await timezone.events.change();
-    get("data-directory").value = second;
-    await get("data-directory").events.input();
-    await get("validate-local").click();
-    await get("discard-use-local").click();
-    assert.equal(f.binding.file, secondFile);
-    assert.equal(f.store.snapshot().dirty, false);
-    assert.deepEqual(JSON.parse(await fs.readFile(f.file, "utf8")), f.value);
-});
-
-test("Canvas stale list dialog cannot apply to a new DATA binding", async (t) => {
-    let target;
-    const f = await fixture(t, { getStore: async () => target });
-    const second = path.join(f.directory, "second");
-    await fs.mkdir(second);
-    const secondFile = path.join(second, "config.json");
-    await fs.writeFile(secondFile, serialize(example));
-    target = await createStore(secondFile, schema);
-    const get = await ui(f);
-    get("search").value = "/todo/evidence_lists";
-    await get("search").events.input();
-    await fieldControl(get, "/todo/evidence_lists").click();
-    get("item-input").value = "Old binding intent";
-    await get("item-input").events.input();
-    await get("add-item").click();
-    const local = await f.act("validate-local", { directory: second });
-    await f.act("use-local", { handle: local.local.handle });
-    await get("items-form").events.submit();
-    assert.match(get("items-error").textContent, /DATA binding changed/);
-    assert.match(get("items-list").textContent, /Old binding intent/);
-    assert.equal(target.snapshot().dirty, false);
-    assert.deepEqual(JSON.parse(await fs.readFile(secondFile, "utf8")), example);
-});
-
 test("closing Save while fresh preview is pending cannot reactivate approval on a late response", async (t) => {
     const f = await fixture(t);
     await pair(f);
@@ -1036,26 +894,6 @@ test("even same-value metadata refresh invalidates an issued preview in the back
     const fresh = await f.binding.mutate("preview", rev(f.binding));
     await f.binding.mutate("save", { ...rev(f.binding), reviewedHash: fresh.hash });
     assert.equal(f.store.snapshot().dirty, false);
-});
-
-test("Preview and Save keeps the old draft before Use loads the new DATA configuration", async (t) => {
-    const f = await fixture(t);
-    const second = path.join(f.directory, "second");
-    await fs.mkdir(second);
-    const secondFile = path.join(second, "config.json");
-    await fs.writeFile(secondFile, serialize({ ...example, timezone: "Europe/London" }));
-    const target = await createStore(secondFile, schema);
-    const binding = createBinding(f.store, { pluginRoot, getStore: async () => target });
-    t.after(() => binding.close());
-    await binding.mutate("edit", { ...rev(binding), edits: [{ op: "set", keys: ["timezone"], value: "UTC" }] });
-    const local = await binding.action("validate-local", { ...rev(binding), directory: second });
-    const preview = await binding.mutate("preview", rev(binding));
-    await binding.mutate("save", { ...rev(binding), reviewedHash: preview.hash });
-    await binding.action("use-local", { ...rev(binding), handle: local.local.handle });
-    assert.equal(binding.file, secondFile);
-    assert.equal(binding.snapshot().fields.find((field) => field.pointer === "/timezone").value, "Europe/London");
-    assert.equal(JSON.parse(await fs.readFile(f.file, "utf8")).timezone, "UTC");
-    assert.equal(JSON.parse(await fs.readFile(secondFile, "utf8")).timezone, "Europe/London");
 });
 
 test("Cancel invalidates a queued generic edit before its draft mutation", async (t) => {

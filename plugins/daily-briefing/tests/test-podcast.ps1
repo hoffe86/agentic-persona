@@ -377,8 +377,8 @@ try {
     $entryPath = Join-Path $root "docs\hosts\local.md"
     $entry = Get-Content -LiteralPath $entryPath -Raw -Encoding UTF8
     Assert ($entry.Contains("daily-briefing:daily-briefing") -and $entry.Contains("references/run-local.md")) "Local hosts must use the agent and shared runner."
-    Assert ($entry.Contains("DATA =")) "Local entry must bind the private data directory."
-    Assert ($entry.Contains("caller supplies only DATA")) "Local callers must not supply host relay or plugin path bindings."
+    Assert ($entry.Contains("standard per-user folder") -and -not $entry.Contains("DAILY_BRIEFING_DATA") -and -not $entry.Contains("DATA =")) "Local entry must use only the standard per-user folder without binding DATA."
+    Assert ($entry.Contains("caller supplies no bindings")) "Local callers must not supply DATA, host relay or plugin path bindings."
     Assert ($entry -notmatch 'C:\\Users\\') "Local host setup must not depend on a user's profile path."
 
     $documents = @(

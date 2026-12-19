@@ -10,21 +10,27 @@ This operational reference describes the private `config.json` used by
 ## File location and startup settings
 
 Create `config.json` in **DATA**, the private local data directory outside any
-repository and outside the installed plugin. The workflow reads
-`<DATA>\config.json`; it does not search for another copy. Use UTF-8 JSON with
+repository and outside the installed plugin. The config canvas and all skills
+use only the standard per-user folder:
+
+- Windows: `%LOCALAPPDATA%\Daily Briefing`
+- macOS: `~/Library/Application Support/Daily Briefing`
+
+If the platform has no standard location or the base path is unavailable,
+resolution stops with an error. The plugin does not search for or move files.
+DATA must be an absolute local folder without traversal, symbolic links or junctions.
+DATA and its parent folders can be missing, but none can be a file.
+Use UTF-8 JSON for `<DATA>\config.json` with
 no comments or trailing commas. The shared rules specify Python reads with
 `encoding="utf-8-sig"`; the podcast wrapper uses PowerShell `ConvertFrom-Json`.
 
-DATA is a **host startup binding**, not a JSON property:
-
-```text
-DATA = D:\Private\Daily Briefing
-```
-
-The harness supplies the loaded Briefing skill's base directory as SKILL.
-RULES is its `references` folder; the caller does not supply these paths.
-Use the same bindings for all four phases. Missing bindings stop the local
-runner; there is no user-profile default.
+DATA is not a JSON property and callers do not pass it. The harness supplies
+the loaded Briefing skill's base directory as SKILL. RULES is its `references`
+folder. Use the same bindings for all four phases. The Briefing runner and
+standalone podcast require `config.json`. Create it with the config canvas or
+the JSON fallback. Agenda and standalone source research use the same file
+when present. If it is missing, they continue without creating it, using
+the local timezone and the request's source settings.
 
 Schedule, activation, model, connector registration, tool permissions, read-only
 WorkIQ command and Azure CLI sign-in belong to host setup.
@@ -45,6 +51,14 @@ Three equivalent ways exist to maintain the file; none runs a briefing:
   [integration](integration.md#config-canvas).
 - **Agent help:** the Daily Briefing agent can explain settings and run the
   validator, but changes the private file only on explicit user request.
+
+**Create with defaults** sets the draft to `dry_run`, applies the recommended
+scan, decision and retention values, and turns off mention sweeps, podcasts,
+Speech approval and Teams delivery. It fills missing settings with the device
+timezone, `Daily Briefing` as the To Do target, empty required lists and `(?!)`
+to match no teams by pattern. It keeps your tenant, timezone, lists, exclusions,
+folder links and custom fields. These are explicit draft edits, not runtime
+fallbacks. Choose or enter your tenant and check that the target list exists.
 
 ## Reading the option tables
 
@@ -76,25 +90,17 @@ defaults.
 | `mode` | String: `dry_run` or `persist` | Yes | Selects state and write behavior. No default. Phase 1 copies it to `current-run.json`. The podcast wrapper rejects an invalid or missing mode as a failed podcast outcome. |
 | `microsoft_tenant_id` | String identifying the user's Microsoft tenant, normally a GUID | Yes | Explicit source filter where tenant metadata is available, including the Teams delivery chat URL check. No default. Not authentication proof; the user chooses and maintains the correct WorkIQ connection. Missing connection tenant metadata does not block collection, agenda or To Do account matching. No configurable customer-tenant exception. **Choose tenant…** lists `Name - Tenant ID` from connections that advertise and return organization metadata. A connection can work for other pickers without supporting tenant lookup. Enter the ID manually if it is not listed. Picker changes stay in the draft. |
 | `timezone` | String naming the local timezone understood by the runner/host | Yes | Used for absolute local dates, times and briefing rendering; copied into the run metadata. Under **Overview**, the field is a searchable list: typing filters IANA identifiers and UTC by city, region, ID or UTC offset (for example `utc+1` or `utc-5`). Each entry shows its current UTC offset, which includes daylight saving time on the day the canvas opens; only the identifier is stored. A typed value that is not in the list (for example a host-specific identifier) is kept as entered. Choosing a value changes only the draft. Check host support rather than assume Windows and IANA IDs are interchangeable. |
-| `local_output_folder` | String: absolute local Windows or macOS folder, without traversal or network/device namespaces | No | Publication root for reports and podcast sidecars: `<folder>/<run_id>/`. Missing directories are created during publication. Omit to keep `DATA/Briefings`. Config, state, locks and run records stay in DATA. Changing this value in Canvas clears the old OneDrive URL and IDs in the draft; pair the matching output folder again or keep local links. Save does not create or move folders. |
+| `local_output_folder` | String: absolute local Windows or macOS folder, without traversal or network/device namespaces | No | Publication root for reports and podcast sidecars: `<folder>/<run_id>/`. Missing directories are created during publication. Omit to keep `DATA/Briefings`. Config, state, locks and run records stay in DATA. Changing this value in Canvas clears the old OneDrive URL and IDs in the draft; pair the matching output folder again or keep local links. Save does not create or move output folders. |
 | `onedrive_web_folder` | String: absolute HTTPS URL with host and no embedded credentials | No | Matches `local_output_folder`; append `/<run_id>/<file name>`. Without an output setting, keep the legacy DATA base and append `/Briefings/<run_id>/<file name>`. Canvas fetches the canonical `webUrl` after explicit pairing; it is read-only there. Stored URLs do not verify sync or access. Omit for local links. No upload. |
 | `onedrive_folder.drive_id` | Nonempty string | Required only when `onedrive_folder` is set | Stable drive identity from accepted folder metadata. Enables explicit refresh in Canvas; not a host binding or authentication setting. |
 | `onedrive_folder.item_id` | Nonempty string | Required only when `onedrive_folder` is set | Stable folder identity from accepted metadata. Both IDs require `onedrive_web_folder`. The example IDs are synthetic; use pairing to get real IDs. |
 
-### Select DATA and pair an online folder in Canvas
+### Pair an online folder in Canvas
 
-1. Expand **Local DATA folder** below search. Enter an absolute **local DATA directory**,
-   then **Validate** and **Use**.
-   The existing directory must pass the same private config path checks as
-   opening the canvas. Windows and macOS use the host's native path APIs.
-   There is no native directory picker in the SDK.
-2. With unsaved edits, open **Save configuration…**, review its fresh checks
-   and diff, check approval and confirm Save before
-   **Use**, or choose **Discard unsaved changes and use**. **Cancel** keeps
-   the old binding and its draft. Changing DATA loads that directory's own
-   `config.json` and state context; it never copies or moves the old files,
-   changes a scheduled caller or configures OneDrive sync.
-3. In **Overview → OneDrive folder**, set **local output folder** to the local
+1. The canvas header shows the DATA folder. The canvas has no path input.
+   Without `config.json`, it opens a new configuration; the first approved
+   Save creates DATA and the file.
+2. In **Overview → OneDrive folder**, set **local output folder** to the local
    publication root. It may be separate from DATA and inside a synced OneDrive
    directory. Blank keeps `DATA/Briefings`. Apply the field before pairing.
    Then open **Choose online folder…** in the **OneDrive folder**
@@ -102,19 +108,20 @@ defaults.
    asynchronously. **Refresh connections** at the top right reloads the list.
    Choose an existing connected **Microsoft 365 / WorkIQ connection** on this
    host, even when only one is listed.
-4. The separate **Choose OneDrive folder** dialog loads the folder tree.
+3. The separate **Choose OneDrive folder** dialog loads the folder tree.
    Expand folders using their arrows and select the folder corresponding to
    the local output root. If no output folder is set, select DATA for the
    legacy mapping. **Refresh folders** reloads this connection's tree and clears
    its selection; it does not change the draft.
-5. Choose **Save** to accept the pairing into the draft and close the dialog.
+4. Choose **Save** to accept the pairing into the draft and close the dialog.
    Canvas re-fetches the folder metadata and sets its canonical URL and IDs
    read-only. Save confirms the folder correspondence, not sync or access.
    No separate checkbox is needed. No local absolute path or file content is
    sent to WorkIQ.
-6. Use **Save configuration…** with explicit approval to write the draft.
-   Nothing is auto-saved. **Use local links** removes both
-   the URL and IDs in the draft; an approved Save is still required.
+5. Use **Save configuration…** with explicit approval to write the draft.
+   **Remove OneDrive link** clears the URL and IDs from the draft, even if the
+   pairing is incomplete. It keeps the local folder. After an approved Save,
+   reports use local file links. Teams delivery requires OneDrive web links.
 
 Each OneDrive browse action requests at most 50 items, excludes files and reads no file
 content. WorkIQ does not support continuation with `$skip` or `$skiptoken`;
@@ -122,7 +129,7 @@ Canvas labels a returned next page as an **incomplete list** and does not
 follow its URL. Missing SDK support, unavailable connections, permission errors
 and malformed responses stop the lookup visibly. Saved settings stay intact.
 Operations have a 60-second timeout, no retries and one active call chain per
-shared DATA store. Cancel, close, rebind or draft edits invalidate late results.
+shared DATA store. Cancel, close or draft edits invalidate late results.
 An SDK call already in progress cannot be aborted through this experimental
 API; it holds the shared operation slot until it settles.
 
@@ -329,7 +336,7 @@ available. There are no automatic retries.
 Mailbox reads do not change the config version, binding/selection revisions,
 hash or DATA binding. Catalog generations and opaque item/continuation handles
 are separate from OneDrive pairing. Both use the same per-DATA metadata lease.
-Cancel, close, timeout, rebinding and changed draft bases invalidate pending
+Cancel, close, timeout and changed draft bases invalidate pending
 results; an unabortable SDK call holds the lease until it actually settles.
 Stale dialog input stays visible and cannot be silently rebased. Copy needed
 input, cancel and reopen on the new base. Apply still requires a separate,

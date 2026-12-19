@@ -54,9 +54,6 @@ def details_verified(task):
         and isinstance(task.get("note"), str)
         and "ref" in task
         and task.get("importance") in ("normal", "high")
-        and task.get("due_verified") is True
-        and "due" in task
-        and valid_due(task["due"])
     )
 
 
@@ -212,14 +209,19 @@ def verify(candidate, observed):
         or task.get("status") not in ("incomplete", "completed")
     ):
         differences.append("saved_identity")
-    for field in ("title", "due", "importance", "note"):
+    for field in ("title", "importance", "note"):
         if field not in candidate or field not in task or candidate[field] != task[field]:
             differences.append(field)
     if candidate.get("importance") not in ("normal", "high"):
         differences.append("importance")
     if not isinstance(candidate.get("title"), str) or not candidate["title"].strip():
         differences.append("title")
-    if not valid_due(candidate.get("due")):
+    requested_due = candidate.get("due")
+    if requested_due is not None and (
+        not valid_due(requested_due)
+        or task.get("due_verified") is not True
+        or task.get("due") != requested_due
+    ):
         differences.append("due")
     reference = "Ref: DB2 " + candidate.get("key", "")
     if not candidate.get("key") or not isinstance(task.get("note"), str):
@@ -290,22 +292,29 @@ def reconcile(candidate, snapshot):
     }
 
 
+def load_json(path):
+    with path.open(encoding="utf-8-sig") as file:
+        return json.load(file)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("resolve-lists", "preflight", "verify", "verify-completion", "reconcile"))
-    parser.add_argument("first", type=Path)
+    parser.add_argument("first", type=Path, help="Input file, or - for resolve-lists with todo and observed_lists on stdin")
     parser.add_argument("second", type=Path, nargs="?")
     args = parser.parse_args()
     try:
-        with args.first.open(encoding="utf-8-sig") as file:
-            first = json.load(file)
         if args.operation == "preflight":
-            result = preflight(first)
+            result = preflight(load_json(args.first))
         else:
-            if args.second is None:
-                parser.error("this operation requires two input files")
-            with args.second.open(encoding="utf-8-sig") as file:
-                second = json.load(file)
+            if args.operation == "resolve-lists" and Path("-") in (args.first, args.second):
+                if args.second is not None:
+                    parser.error("resolve-lists - takes one JSON object on stdin, not a file")
+                first = second = json.load(sys.stdin.buffer)
+            else:
+                if args.second is None:
+                    parser.error("this operation requires two input files")
+                first, second = load_json(args.first), load_json(args.second)
             if args.operation == "resolve-lists":
                 result = resolve_lists(first["todo"], second["observed_lists"])
             else:

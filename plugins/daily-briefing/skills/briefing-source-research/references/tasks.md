@@ -1,20 +1,25 @@
 # Task baseline research
 
-Read-only. Microsoft To Do follows the shared UI contract in
-[todo-browser.md](../../daily-briefing/references/todo-browser.md): installed
-desktop app through supported computer-use tools first, then the browser plugin
-or supported Playwright UI tools. There is no WorkIQ To Do, Graph or private API
-path. Exact account selection and a bounded browser sign-in attempt are allowed.
-Request user help if sign-in cannot complete; passwords, MFA and consent stay user-driven.
+Use the supplied `target_list`, `evidence_lists` (an explicit `[]` is valid)
+and optional `evidence_list_aliases`. If either required selection is absent,
+report `missing` task coverage and continue other categories without opening
+To Do. Never infer a selection from the UI.
+
+For selected lists, load the complete [To Do UI contract](../../daily-briefing/references/todo-browser.md)
+unless current and in context for this request. Reload after compaction or
+context loss. Read-only: installed desktop app via supported computer-use
+tools first, then the browser plugin or supported Playwright UI tools. No
+WorkIQ To Do, Graph or private API. Exact account selection and a bounded
+browser sign-in attempt are allowed. Request user help if sign-in cannot
+complete; passwords, MFA and consent stay user-driven.
 
 1. Select an existing exact matching account and verify the To Do account
    against the signed-in WorkIQ account
    from supported metadata. No tenant proof is required; missing tenant
    metadata alone does not block the check.
-2. Discover the list names. Use `todo_ui.py resolve-lists` as the shared UI
-   contract defines: strict exact target, trimmed/casefolded evidence names and
-   optional aliases, exactly one match. Retain the observed names and matching
-   diagnostics in tasks and coverage. Read the target's open and completed
+2. Discover the list names. Use the shared UI contract's file-free
+   `resolve-lists -` command, also for agenda requests. Keep observed names
+   and matching diagnostics in tasks and coverage. Read the target's open and completed
    tasks, and open tasks of uniquely resolved evidence lists. Missing or
    ambiguous evidence is a coverage gap, not an empty result or permission to
    choose a likely list. Suggestions are for the briefing only.

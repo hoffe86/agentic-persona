@@ -11,20 +11,20 @@ the runtime rules. There is no copied phase logic.
 
 ## Setup
 
-Open a local session with access to the private DATA folder outside any
-repository. Use this instruction for a manual run or a recurring automation
+Open a local session with access to the [standard per-user folder](../configuration.md#file-location-and-startup-settings)
+for private DATA outside any repository.
+Use this instruction for a manual run or a recurring automation
 that the user configures:
 
 ```text
 Use the daily-briefing:daily-briefing agent to run the Daily Briefing.
-DATA = <private local data directory>
 ```
 
-Replace the placeholders before use. Follow the [common host contract](README.md)
+Follow the [common host contract](README.md)
 for user-managed WorkIQ connection trust, permissions, credentials and an authorized dry run.
 The agent's native `skills` field preloads its skills into context. The Briefing
 skill uses the supplied base directory to resolve its runner and resources. The
-caller supplies only DATA, which is not a JSON option.
+caller supplies no bindings; the skill resolves DATA itself.
 
 ## Per-host differences
 

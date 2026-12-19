@@ -19,8 +19,22 @@ into signals, tasks and a report; the `daily-agenda` skill renders it in chat.
 
 ## Request contract
 
-The caller supplies every input explicitly. Missing required inputs stop the
-research; do not guess them from memories or earlier runs.
+**Standalone research:** use this skill's harness-provided base directory as
+`SKILL`. Resolve DATA once with
+`& "<SKILL>\..\daily-briefing\scripts\resolve-data.ps1"`. Use only the returned
+folder. Never ask for a path, search other folders, create DATA or print the configuration.
+
+If `<DATA>\config.json` exists, read it for `timezone`, `microsoft_tenant_id`,
+`scope` exclusions and the requested categories' `mail`, `teams` and `todo`
+selections. Use `scan.max_bodies_per_run` as the ceiling for `limits.max_bodies`;
+keep any narrower request limits. If the folder or file is absent, continue
+without config using the runtime's local timezone and the request inputs.
+Report a resolver or config read error instead of trying another location.
+
+**Research for `daily-briefing` or `daily-agenda`:** use the caller's resolved
+inputs, including its filters and limits. Do not resolve DATA or reload config
+again. In both modes, stop if required request inputs are missing; never guess
+them from memory or earlier runs. Missing task selections affect only task coverage.
 
 | Input | Required | Meaning |
 |---|---|---|
@@ -28,9 +42,9 @@ research; do not guess them from memories or earlier runs.
 | `window` | Yes | `[since, until)` as absolute timestamps. Each category reference may narrow it (for example transcripts never older than 7 days). |
 | `timezone` | Yes | IANA or host-supported identifier used for absolute local dates. |
 | `identity` | Yes | The user-selected authenticated connection, with `connection_trust: "user_managed"` and its exact signed-in account identifier from supported metadata, or `null` when unavailable. |
-| `microsoft_tenant_id` | When DATA is supplied | Configured source tenant filter for available metadata, not proof of the connection's tenant. |
+| `microsoft_tenant_id` | When configured | Source tenant filter for available metadata, not proof of the connection's tenant. |
 | `limits` | Yes | Per-category limits, for example the full-body budget, page caps and maximum transcript segments. |
-| `selection` | Per category | Folder tiers, team selection, task lists and keywords from the caller's configuration. |
+| `selection` | Per category | Folder tiers, team selection, task lists and keywords for the requested sources. |
 | `output` | No | A private folder for evidence block files. Without it, evidence stays in the response. |
 
 The user is responsible for choosing and maintaining the correct WorkIQ
@@ -62,8 +76,8 @@ these states for partial runs, cursor retention and run health.
 ## Evidence rules
 
 1. Use the user-selected Microsoft connection, never a customer account.
-   When source tenant metadata is available, compare it with the caller's
-   configured `microsoft_tenant_id` and skip other-tenant sources. Without DATA,
+   When source tenant metadata is available, compare it with the
+   configured `microsoft_tenant_id` and skip other-tenant sources. Without config,
    use the connected tenant ID only if available; do not invent one. Count
    explicit mismatches as scope skips. Configuration sets a source filter,
    not authentication proof. Never open customer systems or links from blocked

@@ -30,10 +30,10 @@ and the podcast skill. There are no host-specific copies of selection or task ru
 |---|---|
 | `SKILL` | The Briefing skill's harness-provided base directory. |
 | `RULES` | The `references` folder under the loaded Briefing skill. |
-| `DATA` | Private local directory outside git that holds `config.json`, state, runs and the lock. |
+| `DATA` | Standard per-user folder outside Git that holds private `config.json`, state, runs and the lock. |
 
-Copilot callers supply only DATA. They do not pass an
-installed plugin path.
+Copilot callers supply no bindings. They do not pass DATA or an
+installed plugin path. See [file location](../configuration.md#file-location-and-startup-settings).
 
 Scheduling happens in the host's own UI or tools during setup, never during a
 run, and the plugin ships no schedule. Verify any schedule against
@@ -85,9 +85,10 @@ If the app, computer-use tools or required UI capabilities are unavailable
 before task writes, the runner uses the browser.
 
 Desktop capability includes opening the correct task detail pane, reading full
-notes and absolute due dates, and traversing all required tasks. Row selection
-alone does not prove a task was opened. The UI adapter checks the pane title
-and saved date evidence before accepting task details.
+notes and importance, and traversing all required tasks. The UI adapter checks
+the pane title; row selection alone is not enough. Unreadable dates do not
+require browser fallback. Only a new task with an explicit deadline requires
+setting and verifying the saved date.
 
 For browser fallback, activate/connect the bundled Browser plugin in the actual
 runner host, or configure supported Playwright MCP tools, during user setup.
@@ -253,8 +254,8 @@ To Do desktop/browser account selection, list/virtualized traversal, runner envi
 files, scheduler/timezone, and a user-authorized dry run.
 Include a cold-start check with no browser connection: verify a permitted
 launch and account check, or an explicit blocked To Do outcome without writes.
-Confirm the fully read task count matches each list/status total, and that
-unknown absolute dates are reported rather than accepted as no due date.
+Confirm the fully read task count matches each list/status total. Unknown
+dates must stay distinct from confirmed absence without reducing coverage.
 Confirm no To Do writes, Teams send, Azure CLI token command or Speech request in dry-run mode. A real synthesis
 and listening check requires separate authorization for private content and
 Azure usage. Do not claim runtime compatibility from a product name alone.
