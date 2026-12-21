@@ -107,11 +107,8 @@ never use migration/import mode.
 2. Verify each link with a connected file-metadata read in the same tenant:
    the item exists at `<run_id>/<file name>` under the synced
    `config.local_output_folder`, and returns a `webUrl` that starts with
-   `config.onedrive_web_folder`. Use the returned `webUrl`. When the output
-   setting is omitted, the legacy base corresponds to DATA instead: use
-   `Briefings/<run_id>/<file name>` and append
-   `/Briefings/<run_id>/<file name>` when forming candidate links.
-   With an explicit output root, append only `/<run_id>/<file name>`.
+   `config.onedrive_web_folder`. Use the returned `webUrl`. Candidate links
+   append `/<run_id>/<file name>` to the web folder.
    Local folder or file existence is not evidence of sync or access.
 3. The report link is required. The podcast link is added only when
    `04-podcast.json` is `ready`, `config.delivery.teams.include_podcast_link`

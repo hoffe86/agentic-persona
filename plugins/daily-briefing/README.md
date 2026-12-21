@@ -105,22 +105,26 @@ not assume a connection, repair setup or approve permissions. See
 
 ## Private data folder
 
+DATA holds only config, lock, state and temporary run files:
+
 | File | Purpose |
 |---|---|
 | `config.json` | Settings (see [configuration reference](docs/configuration.md)). |
 | `state.json` / `dry-run-state.json` | Cursors, known items, open decisions, retry queue, write and delivery holds. |
-| `Briefings/<run_id>/<date>.md` | Default report location when no separate output root is configured; podcast sidecars use the same stem. |
-| `runs/<run_id>/` | Phase results, To Do write journal and delivery record. |
+| `lock.json`, `current-run.json` | Run lock and current run metadata. |
+| `runs/<run_id>/` | Temporary run files: phase results, To Do write journal and delivery record. |
 
 DATA is always `%LOCALAPPDATA%\Daily Briefing` on Windows and
 `~/Library/Application Support/Daily Briefing` on macOS.
 Keep DATA outside repositories and the installed plugin. The config canvas
 creates it on the first approved Save; the run requires it to exist.
-Set `local_output_folder` to publish reports and
-podcast sidecars to `<output folder>/<run_id>/` independently of DATA.
-When omitted, publication uses `DATA/Briefings/<run_id>/`.
+
+Reports and podcast sidecars are published only to
+`<local_output_folder>/<run_id>/`. `local_output_folder` is required for a run
+and must be outside DATA; without it publication fails explicitly and nothing
+is written to DATA instead.
 Missing output directories are created at publication time; existing files are
-not moved. Private config, state, locks and `runs/<run_id>/` remain in DATA.
+not moved.
 The helper does not upload files or configure OneDrive. Local existence does
 not prove sync or online access.
 
@@ -170,7 +174,7 @@ asynchronously. Choose a connection to open the Fluent folder tree with folder
 icons. Each dialog has its own refresh button. **Save** in the folder dialog
 accepts the pairing into the draft; **Save configuration…** writes it.
 Set **local output folder** in that section before pairing the corresponding
-online output root. With no output setting, pairing keeps the legacy DATA mapping.
+online output root.
 Changing the output folder clears old pairing metadata in the draft.
 The canonical URL and stable IDs are read-only and enter only the draft;
 the approved Save remains required. This works through the same session SDK on

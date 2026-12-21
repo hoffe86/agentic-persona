@@ -21,6 +21,15 @@ sys.path.insert(0, str(SCRIPTS))
 import cloud_placeholder  # noqa: E402
 
 
+def synthetic_data(temp):
+    """Return an existing DATA folder whose config publishes to a sibling output root."""
+    root = Path(temp).resolve()
+    data, output = root / "DATA", root / "Output"
+    data.mkdir()
+    (data / "config.json").write_text(json.dumps({"local_output_folder": str(output)}), encoding="utf-8")
+    return data, output
+
+
 class CloudPlaceholderTests(unittest.TestCase):
     def test_cloud_tag_family_is_not_treated_as_a_redirect(self):
         for variant in range(16):
@@ -55,7 +64,7 @@ class CloudPlaceholderTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows Cloud Files metadata branch")
     def test_powershell_uses_cloud_tag_check_before_creating_folders(self):
         with tempfile.TemporaryDirectory() as temp:
-            data = Path(temp).resolve()
+            data, output = synthetic_data(temp)
             result = subprocess.run(
                 ["pwsh", "-NoProfile", "-Command",
                  "function Get-Item { [CmdletBinding()]param([string]$LiteralPath,[switch]$Force); "
@@ -69,12 +78,12 @@ class CloudPlaceholderTests(unittest.TestCase):
                 capture_output=True, text=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertTrue((data / "Briefings" / RUN).is_dir())
+            self.assertTrue((output / RUN).is_dir())
 
     @unittest.skipUnless(os.name == "nt", "Windows Cloud Files metadata branch")
     def test_powershell_rejects_unknown_reparse_tags_before_creating_folders(self):
         with tempfile.TemporaryDirectory() as temp:
-            data = Path(temp).resolve()
+            data, output = synthetic_data(temp)
             result = subprocess.run(
                 ["pwsh", "-NoProfile", "-Command",
                  "function Get-Item { [CmdletBinding()]param([string]$LiteralPath,[switch]$Force); "
@@ -87,7 +96,7 @@ class CloudPlaceholderTests(unittest.TestCase):
                 capture_output=True, text=True,
             )
             self.assertNotEqual(result.returncode, 0)
-            self.assertFalse((data / "Briefings").exists())
+            self.assertFalse(output.exists())
 
 
 class PublicationTests(unittest.TestCase):
@@ -98,6 +107,12 @@ class PublicationTests(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         self.data = self.root / "DATA"
         self.data.mkdir()
+        self.output = self.root / "Output"
+        self.output_config(str(self.output))
+
+    def output_config(self, value, data=None):
+        (data or self.data).joinpath("config.json").write_text(
+            json.dumps({"local_output_folder": value}), encoding="utf-8")
 
     def prepare(self, run_id=RUN, data=None):
         return subprocess.run(
@@ -118,14 +133,32 @@ class PublicationTests(unittest.TestCase):
         # Remove links before TemporaryDirectory follows platform-specific cleanup.
         self.addCleanup(lambda: path.rmdir() if os.name == "nt" else path.unlink())
 
-    def test_missing_publication_folders_are_created_under_existing_data(self):
+    def test_missing_publication_folders_are_created_in_the_output_root(self):
         result = self.prepare()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((self.data / "Briefings" / RUN).is_dir())
-        self.assertFalse((self.data / "runs").exists())
+        self.assertEqual(Path(result.stdout.strip()), self.output / RUN)
+        self.assertTrue((self.output / RUN).is_dir())
+        self.assertEqual({path.name for path in self.data.iterdir()}, {"config.json"})
 
-    def output_config(self, value):
-        (self.data / "config.json").write_text(json.dumps({"local_output_folder": value}), encoding="utf-8")
+    def test_missing_output_setting_never_publishes_to_data(self):
+        (self.data / "config.json").write_text("{}", encoding="utf-8")
+        result = self.prepare()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("local_output_folder is not set", result.stderr)
+        self.assertEqual(result.stdout.strip(), "")
+        (self.data / "config.json").unlink()
+        self.assertNotEqual(self.prepare().returncode, 0)
+        self.assertEqual(list(self.data.iterdir()), [])
+
+    def test_output_root_inside_data_is_rejected(self):
+        for value in (self.data, self.data / "Briefings", self.data / "runs" / "Published"):
+            with self.subTest(value=value):
+                self.output_config(str(value))
+                result = self.prepare()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("outside DATA", result.stderr)
+                self.assertEqual(result.stdout.strip(), "")
+        self.assertEqual({path.name for path in self.data.iterdir()}, {"config.json"})
 
     def test_separate_output_root_creates_run_folder_without_publishing_private_data(self):
         output = self.root / "OneDrive [synced]" / "Published"
@@ -136,7 +169,7 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(Path(result.stdout.strip()), output / RUN)
         self.assertEqual({path.name for path in output.iterdir()}, {RUN})
-        self.assertFalse((self.data / "Briefings").exists())
+        self.assertFalse((self.output).exists())
         self.assertEqual(marker.read_bytes(), b"private")
         report = output / RUN / "report.md"
         report.write_bytes(b"keep")
@@ -150,7 +183,7 @@ class PublicationTests(unittest.TestCase):
                 result = self.prepare()
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.stdout.strip(), "")
-        self.assertFalse((self.data / "Briefings").exists())
+        self.assertFalse((self.output).exists())
         self.assertFalse((self.root / "outside").exists())
 
     def test_redirected_output_ancestor_is_rejected(self):
@@ -161,17 +194,17 @@ class PublicationTests(unittest.TestCase):
         self.output_config(str(alias / "Published"))
         self.assertNotEqual(self.prepare().returncode, 0)
         self.assertEqual(list(outside.iterdir()), [])
-        self.assertFalse((self.data / "Briefings").exists())
+        self.assertFalse((self.output).exists())
 
     def test_invalid_config_does_not_fall_back_to_data(self):
         for text in ("{", "", "null", "[]", '[{"local_output_folder": "relative"}]'):
             with self.subTest(text=text):
                 (self.data / "config.json").write_text(text, encoding="utf-8")
                 self.assertNotEqual(self.prepare().returncode, 0)
-        self.assertFalse((self.data / "Briefings").exists())
+        self.assertFalse((self.output).exists())
 
     def test_existing_folder_and_files_are_reused_without_changes(self):
-        folder = self.data / "Briefings" / RUN
+        folder = self.output / RUN
         folder.mkdir(parents=True)
         report = folder / "report.md"
         report.write_bytes(b"old report")
@@ -179,8 +212,8 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(report.read_bytes(), b"old report")
 
-    def test_existing_briefings_parent_accepts_a_missing_run_folder(self):
-        parent = self.data / "Briefings"
+    def test_existing_output_root_accepts_a_missing_run_folder(self):
+        parent = self.output
         parent.mkdir()
         marker = parent / "existing.md"
         marker.write_bytes(b"old flat report")
@@ -192,15 +225,16 @@ class PublicationTests(unittest.TestCase):
     def test_spaces_and_brackets_in_data_are_literal(self):
         data = self.root / "private data [local]"
         data.mkdir()
+        self.output_config(str(self.output), data=data)
         result = self.prepare(data=data)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((data / "Briefings" / RUN).is_dir())
+        self.assertTrue((self.output / RUN).is_dir())
 
     def test_separate_run_ids_have_separate_folders(self):
         self.assertEqual(self.prepare().returncode, 0)
         second = "2026-12-08-094501"
         self.assertEqual(self.prepare(second).returncode, 0)
-        self.assertEqual({p.name for p in (self.data / "Briefings").iterdir()}, {RUN, second})
+        self.assertEqual({p.name for p in (self.output).iterdir()}, {RUN, second})
 
     def test_missing_data_is_not_created(self):
         missing = self.root / "missing"
@@ -214,13 +248,13 @@ class PublicationTests(unittest.TestCase):
                       "2026-12-08-250000", "2026-12-08\n", "2026-12-08-extra"):
             with self.subTest(run_id=value):
                 self.assertNotEqual(self.prepare(value).returncode, 0)
-        self.assertFalse((self.data / "Briefings").exists())
+        self.assertFalse((self.output).exists())
 
     def test_relative_or_traversing_data_is_rejected(self):
         for value in ("relative", str(self.data / ".." / "DATA")):
             with self.subTest(data=value):
                 self.assertNotEqual(self.prepare(data=value).returncode, 0)
-        self.assertFalse((self.data / "Briefings").exists())
+        self.assertFalse((self.output).exists())
 
     def test_data_inside_the_plugin_is_rejected(self):
         result = self.prepare(data=PLUGIN / "configuration" / "Daily Briefing")
@@ -261,23 +295,23 @@ if ($global:inspections -ne 0 -or $global:externalCalls -ne 0) { throw 'Rejected
         result = subprocess.run(
             ["pwsh", "-NoProfile", "-Command", command],
             env={**os.environ, "TEST_PREPARE": str(PREPARE), "TEST_PODCAST": str(PODCAST),
-                 "TEST_BRIEFING": str(self.data / "Briefings" / RUN / "report.md")},
+                 "TEST_BRIEFING": str(self.output / RUN / "report.md")},
             capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("All 20 caller/root cases", result.stdout)
-        self.assertEqual(list(self.data.iterdir()), [])
+        self.assertEqual({path.name for path in self.data.iterdir()}, {"config.json"})
 
     def test_file_in_place_of_folder_fails_without_success_output(self):
-        (self.data / "Briefings").write_bytes(b"keep")
+        (self.output).write_bytes(b"keep")
         result = self.prepare()
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout.strip(), "")
-        self.assertEqual((self.data / "Briefings").read_bytes(), b"keep")
+        self.assertEqual((self.output).read_bytes(), b"keep")
 
     def test_file_in_place_of_run_folder_is_preserved(self):
-        (self.data / "Briefings").mkdir()
-        collision = self.data / "Briefings" / RUN
+        (self.output).mkdir()
+        collision = self.output / RUN
         collision.write_bytes(b"keep run file")
         result = self.prepare()
         self.assertNotEqual(result.returncode, 0)
@@ -295,20 +329,20 @@ if ($global:inspections -ne 0 -or $global:externalCalls -ne 0) { throw 'Rejected
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Synthetic mkdir failure", result.stderr)
         self.assertEqual(result.stdout.strip(), "")
-        self.assertFalse((self.data / "Briefings").exists())
+        self.assertFalse((self.output).exists())
 
-    def test_redirected_briefings_cannot_escape_data(self):
+    def test_redirected_output_root_is_rejected(self):
         outside = self.root / "outside"
         outside.mkdir()
-        self.link(self.data / "Briefings", outside)
+        self.link(self.output, outside)
         self.assertNotEqual(self.prepare().returncode, 0)
         self.assertEqual(list(outside.iterdir()), [])
 
-    def test_redirected_run_folder_cannot_escape_data(self):
+    def test_redirected_run_folder_is_rejected(self):
         outside = self.root / "outside"
         outside.mkdir()
-        (self.data / "Briefings").mkdir()
-        self.link(self.data / "Briefings" / RUN, outside)
+        (self.output).mkdir()
+        self.link(self.output / RUN, outside)
         self.assertNotEqual(self.prepare().returncode, 0)
         self.assertEqual(list(outside.iterdir()), [])
 
@@ -317,8 +351,9 @@ if ($global:inspections -ne 0 -or $global:externalCalls -ne 0) { throw 'Rejected
         self.link(alias, self.data)
         nested = self.data / "nested"
         nested.mkdir()
+        self.output_config(str(self.output), data=nested)
         self.assertNotEqual(self.prepare(data=alias / "nested").returncode, 0)
-        self.assertFalse((nested / "Briefings").exists())
+        self.assertFalse(self.output.exists())
 
 
 class DataLocationTests(unittest.TestCase):
@@ -446,7 +481,7 @@ class DataLocationTests(unittest.TestCase):
         # Empty DATA: reading current-run.json would fail before Speech is possible.
         for script, option, value in (
                 (PREPARE, "-RunId", RUN),
-                (PODCAST, "-BriefingPath", str(data / "Briefings" / RUN / "report.md"))):
+                (PODCAST, "-BriefingPath", str(self.home / "Output" / RUN / "report.md"))):
             with self.subTest(script=script.name):
                 result = subprocess.run(
                     ["pwsh", "-NoProfile", "-File", str(script), "-DataPath",
@@ -491,13 +526,20 @@ class DataLocationTests(unittest.TestCase):
 
 
 class PublicationGuidanceTests(unittest.TestCase):
-    def test_phase_four_prepares_run_folder_and_uses_matching_web_path(self):
+    def test_phase_four_publishes_only_to_the_output_root(self):
         rules = PLUGIN / "skills/daily-briefing/references"
         phase = (rules / "phase-4-publish-briefing.md").read_text(encoding="utf-8")
         self.assertIn("prepare-publication.ps1", phase)
-        self.assertIn("/Briefings/<run_id>/<file name>", phase)
-        self.assertIn("Briefings/<run_id>/<YYYY-MM-DD>.md", phase)
-        self.assertIn("Briefings/<run_id>/<file name>", (rules / "teams-delivery.md").read_text(encoding="utf-8"))
+        self.assertIn("/<run_id>/<file name>", phase)
+        for path in (rules / "phase-4-publish-briefing.md", rules / "teams-delivery.md",
+                     rules / "shared-rules.md", rules / "run-local.md",
+                     PLUGIN / "skills/daily-briefing-podcast/SKILL.md",
+                     PLUGIN / "skills/daily-briefing-podcast/references/ssml-generation.md",
+                     PLUGIN / "README.md", PLUGIN / "docs/configuration.md", PLUGIN / "docs/integration.md",
+                     PLUGIN / "configuration/config.schema.json"):
+            with self.subTest(path=path.name):
+                self.assertNotIn("Briefings/<run_id>", path.read_text(encoding="utf-8"))
+                self.assertNotIn("DATA/Briefings", path.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

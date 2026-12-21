@@ -25,12 +25,14 @@ across all phases. Callers supply none. Stop on missing bindings; never
 substitute a plugin copy.
 
 - DATA: the existing private local folder containing `config.json`, outside
-  any repository. Do not create or move it.
-- OUTPUT: `config.local_output_folder`, or `DATA/Briefings` when omitted.
-  Phase 4 uses the bundled publication helper to create OUTPUT and
-  `OUTPUT/<run_id>/`. Only reports and podcast sidecars go there. Keep config,
-  state, locks and private run records in DATA. Local existence proves neither
-  sync nor online access. Use absolute local paths without redirected ancestors.
+  any repository. Do not create or move it. DATA holds only config, lock,
+  state and temporary run files; reports and podcasts never go there.
+- OUTPUT: `config.local_output_folder`, a separate absolute local folder
+  outside DATA. It is required for publication; without it phase 4 fails
+  explicitly and never falls back to DATA. Phase 4 uses the bundled
+  publication helper to create OUTPUT and `OUTPUT/<run_id>/`. Only reports and
+  podcast sidecars go there. Local existence proves neither sync nor online
+  access. Use absolute local paths without redirected ancestors.
 
 | DATA file | Content | Written by |
 |---|---|---|
@@ -40,12 +42,15 @@ substitute a plugin copy.
 | `state.prev.json`, `dry-run-state.prev.json` | Backup of the previous state. | phase 4 |
 | `current-run.json` | Run id, run folder, mode and start time. | phase 1 |
 | `lock.json` | Run lock. | phase 1 makes it, phase 4 deletes it |
-| `runs/<run_id>/` | `collect/` block files, `01-collect.json`, `02-classify.json`, `03-persist.json`. | phases 1–3 |
-| `OUTPUT/<run_id>/<YYYY-MM-DD>.md` | The daily briefing (outside DATA when configured). | phase 4 |
-| `OUTPUT/<run_id>/<stem>.podcast.md`, `.podcast.ssml`, `.podcast.mp3` | German transcript, speech payload and successful audio; same unique stem as the briefing. | phase 4 |
+| `runs/<run_id>/` | Temporary run files: `collect/` block files, `01-collect.json`, `02-classify.json`, `03-persist.json`. Removed after `config.retention.runs_days`. | phases 1–3 |
 | `runs/<run_id>/04-podcast.json` | Audio outcome and paths, without source content, tokens or secrets. | phase 4 |
 | `runs/<run_id>/05-teams-delivery.json` | Optional Teams delivery intent and its verified, uncertain or failed outcome; no message text beyond the sanitized summary. | phase 4 |
 | `runs/<run_id>/todo-write-journal.json` | Intents written before task UI mutations and their verified or uncertain outcomes; never replayed blindly. | phase 3 |
+
+| OUTPUT file | Content | Written by |
+|---|---|---|
+| `OUTPUT/<run_id>/<YYYY-MM-DD>.md` | The daily briefing. | phase 4 |
+| `OUTPUT/<run_id>/<stem>.podcast.md`, `.podcast.ssml`, `.podcast.mp3` | German transcript, speech payload and successful audio; same unique stem as the briefing. | phase 4 |
 
 ## Modes
 

@@ -415,7 +415,7 @@ export function App({ m }) {
             closing={m.picker?.closing} error={m.folderError} onRefresh={m.findConnections} onChoose={m.connectOnline}
             onCancel={m.cancelFolders} refreshId="find-connections" listId="connections" errorId="folder-error" cancelId="cancel-folders" />
         <ItemPicker m={m} name="folder-tree" title="Choose OneDrive folder" connection={m.connectionName}
-            description={<p>Local folder to match: <code>{s?.fields.find(f => f.pointer === "/local_output_folder" && f.set)?.value ?? s?.dataDirectory}</code></p>}
+            description={<p>Local folder to match: <code>{s?.fields.find(f => f.pointer === "/local_output_folder" && f.set)?.value ?? "not set: set the local output folder first"}</code></p>}
             label="Folders" refreshId="refresh-folder" refreshDisabled={m.busy || !m.connectionHandle} onRefresh={m.refreshFolder}
             loading={m.busy && !m.onlineRoots.length} closing={m.picker?.closing} onCancel={m.cancelFolders}
             onSave={m.confirmPair} cancelId="cancel-folder-tree" saveId="confirm-pair" saveDisabled={m.busy || !m.selected}
