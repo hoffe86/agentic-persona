@@ -90,8 +90,8 @@ defaults.
 | `mode` | String: `dry_run` or `persist` | Yes | Selects state and write behavior. No default. Phase 1 copies it to `current-run.json`. The podcast wrapper rejects an invalid or missing mode as a failed podcast outcome. |
 | `microsoft_tenant_id` | String identifying the user's Microsoft tenant, normally a GUID | Yes | Explicit source filter where tenant metadata is available, including the Teams delivery chat URL check. No default. Not authentication proof; the user chooses and maintains the correct WorkIQ connection. Missing connection tenant metadata does not block collection, agenda or To Do account matching. No configurable customer-tenant exception. **Choose tenant…** lists `Name - Tenant ID` from connections that advertise and return organization metadata. A connection can work for other pickers without supporting tenant lookup. Enter the ID manually if it is not listed. Picker changes stay in the draft. |
 | `timezone` | String naming the local timezone understood by the runner/host | Yes | Used for absolute local dates, times and briefing rendering; copied into the run metadata. Under **Overview**, the field is a searchable list: typing filters IANA identifiers and UTC by city, region, ID or UTC offset (for example `utc+1` or `utc-5`). Each entry shows its current UTC offset, which includes daylight saving time on the day the canvas opens; only the identifier is stored. A typed value that is not in the list (for example a host-specific identifier) is kept as entered. Choosing a value changes only the draft. Check host support rather than assume Windows and IANA IDs are interchangeable. |
-| `local_output_folder` | String: absolute local Windows or macOS folder, without traversal or network/device namespaces | No | Publication root for reports and podcast sidecars: `<folder>/<run_id>/`. Missing directories are created during publication. Omit to keep `DATA/Briefings`. Config, state, locks and run records stay in DATA. Changing this value in Canvas clears the old OneDrive URL and IDs in the draft; pair the matching output folder again or keep local links. Save does not create or move output folders. |
-| `onedrive_web_folder` | String: absolute HTTPS URL with host and no embedded credentials | No | Matches `local_output_folder`; append `/<run_id>/<file name>`. Without an output setting, keep the legacy DATA base and append `/Briefings/<run_id>/<file name>`. Canvas fetches the canonical `webUrl` after explicit pairing; it is read-only there. Stored URLs do not verify sync or access. Omit for local links. No upload. |
+| `local_output_folder` | String: absolute local Windows or macOS folder outside DATA, without traversal or network/device namespaces | Required for a run | Only publication root for reports and podcast sidecars: `<folder>/<run_id>/`. Missing directories are created during publication. Without it, or when it is DATA or inside DATA, publication fails explicitly; reports never fall back to DATA, which holds only config, lock, state and temporary run files. Changing this value in Canvas clears the old OneDrive URL and IDs in the draft; pair the matching output folder again or keep local links. Save does not create or move output folders. |
+| `onedrive_web_folder` | String: absolute HTTPS URL with host and no embedded credentials | No | Matches `local_output_folder`; append `/<run_id>/<file name>`. Canvas fetches the canonical `webUrl` after explicit pairing; it is read-only there. Stored URLs do not verify sync or access. Omit for local links. No upload. |
 | `onedrive_folder.drive_id` | Nonempty string | Required only when `onedrive_folder` is set | Stable drive identity from accepted folder metadata. Enables explicit refresh in Canvas; not a host binding or authentication setting. |
 | `onedrive_folder.item_id` | Nonempty string | Required only when `onedrive_folder` is set | Stable folder identity from accepted metadata. Both IDs require `onedrive_web_folder`. The example IDs are synthetic; use pairing to get real IDs. |
 
@@ -101,8 +101,8 @@ defaults.
    Without `config.json`, it opens a new configuration; the first approved
    Save creates DATA and the file.
 2. In **Overview → OneDrive folder**, set **local output folder** to the local
-   publication root. It may be separate from DATA and inside a synced OneDrive
-   directory. Blank keeps `DATA/Briefings`. Apply the field before pairing.
+   publication root. It must be outside DATA and may be inside a synced OneDrive
+   directory. A run fails without it. Apply the field before pairing.
    Then open **Choose online folder…** in the **OneDrive folder**
    section. The **OneDrive connections** dialog loads available connections
    asynchronously. **Refresh connections** at the top right reloads the list.
@@ -110,8 +110,7 @@ defaults.
    host, even when only one is listed.
 3. The separate **Choose OneDrive folder** dialog loads the folder tree.
    Expand folders using their arrows and select the folder corresponding to
-   the local output root. If no output folder is set, select DATA for the
-   legacy mapping. **Refresh folders** reloads this connection's tree and clears
+   the local output root. **Refresh folders** reloads this connection's tree and clears
    its selection; it does not change the draft.
 4. Choose **Save** to accept the pairing into the draft and close the dialog.
    Canvas re-fetches the folder metadata and sets its canonical URL and IDs
@@ -133,11 +132,9 @@ shared DATA store. Cancel, close or draft edits invalidate late results.
 An SDK call already in progress cannot be aborted through this experimental
 API; it holds the shared operation slot until it settles.
 
-With `local_output_folder`, use the web URL of that output root. Without it,
-use the web URL of **DATA**, not its `Briefings` subfolder.
+Use the web URL of the `local_output_folder` output root, never of DATA.
 DATA must already exist. Publication creates the configured output root and
-its `<run_id>/` directory, or `DATA/Briefings/<run_id>/` when omitted,
-without moving existing files or configuring sync. Redirected ancestors
+its `<run_id>/` directory without moving existing files or configuring sync. Redirected ancestors
 (symlinks/junctions) are rejected; use the actual path on Windows and macOS.
 Local existence never proves OneDrive sync or online access.
 Use a base without a trailing slash as a recommendation: the prompt specifies
@@ -462,7 +459,7 @@ The helper does not preflight RBAC, the custom domain or resource existence.
 | Setting | Requirement and behavior |
 |---|---|
 | `BRIEFING_VOICE` | Optional environment override. Missing/empty uses `de-DE-ConradNeural`. The model writes the SSML for this voice, and the SSML guardrail requires exactly this voice name and `^de-DE-[A-Za-z]+Neural$`. Names containing `Multilingual` also allow `lang`. Syntactic acceptance does not prove service availability. |
-| `BRIEFING_OUT_DIR` | Standalone podcast skill only. Without it, standalone output uses the user's `briefings` directory and a date subfolder. Automation uses `local_output_folder`, or `DATA/Briefings` when omitted. |
+| `BRIEFING_OUT_DIR` | Standalone podcast skill only. Without it, standalone output uses the user's `briefings` directory and a date subfolder. Automation uses only `local_output_folder`. |
 
 Automation calls `publish-podcast.ps1` once with DATA and the actual briefing
 path. The wrapper passes the three `podcast.speech` settings as `-TenantId`,
@@ -516,7 +513,7 @@ writes its own decisions/state/run artifacts, and phase 4 still applies shared
 run-folder cleanup. A first persist run does not inherit dry-run state. Retry
 candidates are kept empty in dry-run state. Existing briefing filenames get a
 unique time suffix; previous reports and podcast sidecars are never overwritten.
-The output root is `local_output_folder`, or `DATA/Briefings` when omitted.
+The output root is `local_output_folder`; reports are never written to DATA.
 
 Phase 1 snapshots mode in `current-run.json`; later phases use that run mode.
 If config mode differs, the shared rule says to use `dry_run`; the podcast
@@ -557,7 +554,7 @@ tenant ID and list/folder/team/rule names with verified values from the approved
 Microsoft tenant. Replace the reserved `.invalid` web URL with a verified
 online output folder, or omit `onedrive_web_folder` and `onedrive_folder` for local links.
 Replace the example local output path with the actual local root on this host,
-or omit it to keep `DATA/Briefings`.
+outside DATA; a run requires it.
 
 The numeric choices are recommendations only. This example starts in dry-run
 mode with Speech approval withheld. It contains no credentials. The Speech

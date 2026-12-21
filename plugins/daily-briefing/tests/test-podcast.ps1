@@ -93,10 +93,11 @@ function New-TestSsml([string[]]$paragraphs) {
 function New-Fixture([string]$name, [string]$mode, $podcast, [string]$configMode = $mode, [string]$sourceStatus = "ok", [object[]]$attempts = @($null)) {
     $dataPath = Join-Path $temp $name
     $runPath = Join-Path $dataPath "runs\2026-12-08"
-    $briefingsPath = Join-Path (Join-Path $dataPath "Briefings") "2026-12-08"
+    $outputRoot = Join-Path $temp "$name-output"
+    $briefingsPath = Join-Path $outputRoot "2026-12-08"
     [IO.Directory]::CreateDirectory($runPath) | Out-Null
     [IO.Directory]::CreateDirectory($briefingsPath) | Out-Null
-    @{ mode = $configMode; podcast = $podcast } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $dataPath "config.json") -Encoding UTF8
+    @{ mode = $configMode; podcast = $podcast; local_output_folder = $outputRoot } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $dataPath "config.json") -Encoding UTF8
     @{ run_id = "2026-12-08"; mode = $mode } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dataPath "current-run.json") -Encoding UTF8
     foreach ($phase in @("01-collect.json", "02-classify.json")) {
         @{ run_id = "2026-12-08"; status = $sourceStatus } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $runPath $phase) -Encoding UTF8
@@ -112,6 +113,10 @@ function New-Fixture([string]$name, [string]$mode, $podcast, [string]$configMode
         }
     }
     @{ DataPath = $dataPath; BriefingPath = $briefingPath }
+}
+
+function Get-OutputRoot($fixture) {
+    Split-Path -Parent (Split-Path -Parent $fixture.BriefingPath)
 }
 
 function Assert-RejectedPublication($fixture, [string]$message) {
@@ -196,13 +201,13 @@ try {
     $beforeAz = $testState.AzCalls
     $approved = @{ enabled = $true; speech_approved = $true; speech = $speechConfig }
     $fixture = New-Fixture "flat-path" "persist" $approved
-    $flat = Join-Path (Join-Path $fixture.DataPath "Briefings") "2026-12-08.md"
+    $flat = Join-Path (Get-OutputRoot $fixture) "2026-12-08.md"
     Copy-Item -LiteralPath $fixture.BriefingPath -Destination $flat
     $fixture.BriefingPath = $flat
     Assert-RejectedPublication $fixture "Flat publication paths must be rejected."
 
     $fixture = New-Fixture "other-run" "persist" $approved
-    $other = Join-Path (Join-Path (Join-Path $fixture.DataPath "Briefings") "2026-12-08-094501") "2026-12-08.md"
+    $other = Join-Path (Join-Path (Get-OutputRoot $fixture) "2026-12-08-094501") "2026-12-08.md"
     [IO.Directory]::CreateDirectory((Split-Path -Parent $other)) | Out-Null
     Copy-Item -LiteralPath $fixture.BriefingPath -Destination $other
     $fixture.BriefingPath = $other
@@ -217,7 +222,7 @@ try {
 
     $fixture = New-Fixture "traversal-path" "persist" $approved
     $fixture.BriefingPath = Join-Path (Split-Path -Parent $fixture.BriefingPath) "../2026-12-08/2026-12-08.md"
-    Assert-RejectedPublication $fixture "Traversal must be rejected even when it normalizes inside DATA."
+    Assert-RejectedPublication $fixture "Traversal must be rejected even when it normalizes inside the output root."
 
     $fixture = New-Fixture "invalid-run" "persist" $approved
     @{ run_id = "../escape"; mode = "persist" } | ConvertTo-Json |
@@ -238,7 +243,7 @@ try {
     $fixture = New-Fixture "dry-run" "dry_run" $approved
     $outcome = & $publishPodcast @fixture
     Assert ($outcome.status -eq "dry_run" -and $null -eq $outcome.audio) "Dry run must validate SSML without audio."
-    Assert (Test-Path -LiteralPath (Join-Path $fixture.DataPath $outcome.ssml)) "Dry run must persist the validated SSML."
+    Assert (Test-Path -LiteralPath $outcome.ssml) "Dry run must persist the validated SSML."
     Assert ($testState.Requests -eq $before -and $testState.AzCalls -eq $beforeAz) "Dry run requested a token or called Speech despite valid approval and settings."
     Assert-Throws { & $publishPodcast @fixture } "The same run must not synthesize twice."
     $fixture = New-Fixture "mode-changed" "persist" $approved -configMode "dry_run"
@@ -258,7 +263,7 @@ try {
     $outcome = & $publishPodcast @fixture
     Assert ($outcome.status -eq "failed" -and $null -eq $outcome.ssml -and $outcome.reason -match "after 2 attempt") "Two invalid attempts must stop the podcast step."
     Assert ((@($outcome.ssml_errors) -join ",") -eq "transcript_mismatch") "The outcome must report the final attempt's error codes."
-    Assert (-not (Test-Path -LiteralPath (Join-Path $fixture.DataPath "Briefings/2026-12-08/2026-12-08.podcast.ssml"))) "Invalid SSML must not be published or wrapped as plain text."
+    Assert (-not (Test-Path -LiteralPath (Join-Path (Get-OutputRoot $fixture) "2026-12-08/2026-12-08.podcast.ssml"))) "Invalid SSML must not be published or wrapped as plain text."
     $fixture = New-Fixture "first-invalid" "persist" $approved -attempts @($invalid)
     $outcome = & $publishPodcast @fixture
     Assert ($outcome.status -eq "failed" -and @($outcome.ssml_errors) -contains "element_not_allowed") "An invalid attempt without retry must fail."
@@ -303,15 +308,20 @@ try {
     $fixture = New-Fixture "ready" "persist" $approved
     $outcome = & $publishPodcast @fixture
     Assert ($outcome.status -eq "ready" -and $null -ne $outcome.audio) "Approved publish must produce verified audio."
-    Assert ($outcome.transcript -ceq "Briefings/2026-12-08/2026-12-08.podcast.md") "Transcript outcome must use the current publication folder."
-    Assert ($outcome.ssml -ceq "Briefings/2026-12-08/2026-12-08.podcast.ssml") "SSML outcome must use the current publication folder."
-    Assert ($outcome.audio -ceq "Briefings/2026-12-08/2026-12-08.podcast.mp3") "Audio outcome must use the current publication folder."
+    $outputRun = Split-Path -Parent $fixture.BriefingPath
+    foreach ($artifact in @($outcome.transcript, $outcome.ssml, $outcome.audio)) {
+        Assert ([IO.Path]::IsPathRooted($artifact) -and (Split-Path -Parent $artifact) -eq $outputRun) "Outcome references must identify the actual output run folder."
+        Assert (Test-Path -LiteralPath $artifact -PathType Leaf) "Every reported artifact must exist."
+    }
     Assert ($testState.Requests -eq $before + 2) "Approved publish must issue one request."
     $persisted = Get-Content -LiteralPath (Join-Path $fixture.DataPath "runs\2026-12-08\04-podcast.json") -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert ($persisted.audio -eq $outcome.audio) "Persisted outcome must identify this run's audio."
+    Assert (-not (Test-Path -LiteralPath (Join-Path $fixture.DataPath "Briefings"))) "Reports and podcasts must never be written to DATA."
+    $outputRoot = Get-OutputRoot $fixture
+    Assert (-not (Test-Path -LiteralPath (Join-Path $outputRoot "runs"))) "Private runs must never be copied into output."
+    Assert (-not (Test-Path -LiteralPath (Join-Path $outputRoot "config.json"))) "Private config must never be copied into output."
     $filesBefore = @{}
-    foreach ($path in @($fixture.BriefingPath, (Join-Path $fixture.DataPath $outcome.transcript),
-            (Join-Path $fixture.DataPath $outcome.ssml), (Join-Path $fixture.DataPath $outcome.audio),
+    foreach ($path in @($fixture.BriefingPath, $outcome.transcript, $outcome.ssml, $outcome.audio,
             (Join-Path $fixture.DataPath "runs/2026-12-08/04-podcast.json"))) {
         $filesBefore[$path] = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
     }
@@ -319,26 +329,25 @@ try {
     foreach ($path in $filesBefore.Keys) {
         Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) -ceq $filesBefore[$path]) "A rejected rerun changed an existing output."
     }
-    $fixture = New-Fixture "separate-output" "persist" $approved
-    $outputRoot = Join-Path $temp "synced-output"
-    @{ mode = "persist"; podcast = $approved; local_output_folder = $outputRoot } |
+
+    # DATA holds only config, lock, state and temporary run files: no fallback publication there.
+    $fixture = New-Fixture "no-output-root" "persist" $approved
+    @{ mode = "persist"; podcast = $approved } |
         ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $fixture.DataPath "config.json") -Encoding UTF8
-    Assert-RejectedPublication $fixture "An explicit output root must reject the old DATA publication path."
-    [IO.Directory]::CreateDirectory($outputRoot) | Out-Null
-    $outputRun = Join-Path $outputRoot "2026-12-08"
-    Move-Item -LiteralPath (Split-Path -Parent $fixture.BriefingPath) -Destination $outputRun
-    $fixture.BriefingPath = Join-Path $outputRun "2026-12-08.md"
-    $requestsBefore = $testState.Requests
-    $outcome = & $publishPodcast @fixture
-    Assert ($outcome.status -eq "ready" -and $testState.Requests -eq $requestsBefore + 1) "A separate output root must publish audio exactly once."
-    foreach ($artifact in @($outcome.transcript, $outcome.ssml, $outcome.audio)) {
-        Assert ([IO.Path]::IsPathRooted($artifact) -and (Split-Path -Parent $artifact) -eq $outputRun) "Custom output references must identify the actual output run folder."
-        Assert (Test-Path -LiteralPath $artifact -PathType Leaf) "Every reported artifact must exist."
-    }
-    Assert (Test-Path -LiteralPath (Join-Path $fixture.DataPath "runs/2026-12-08/04-podcast.json")) "The private outcome must stay in DATA."
-    Assert (-not (Test-Path -LiteralPath (Join-Path $outputRoot "runs"))) "Private runs must never be copied into output."
-    Assert (-not (Test-Path -LiteralPath (Join-Path $outputRoot "config.json"))) "Private config must never be copied into output."
-    Assert-RejectedPublication $fixture "Custom output must retain the no-retry safeguard."
+    $dataRun = Join-Path (Join-Path $fixture.DataPath "Briefings") "2026-12-08"
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $dataRun)) | Out-Null
+    Move-Item -LiteralPath (Split-Path -Parent $fixture.BriefingPath) -Destination $dataRun
+    $fixture.BriefingPath = Join-Path $dataRun "2026-12-08.md"
+    Assert-RejectedPublication $fixture "A missing output root must not publish into DATA."
+    $fixture = New-Fixture "output-in-data" "persist" $approved
+    $dataOutput = Join-Path $fixture.DataPath "Briefings"
+    @{ mode = "persist"; podcast = $approved; local_output_folder = $dataOutput } |
+        ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $fixture.DataPath "config.json") -Encoding UTF8
+    [IO.Directory]::CreateDirectory($dataOutput) | Out-Null
+    Move-Item -LiteralPath (Split-Path -Parent $fixture.BriefingPath) -Destination (Join-Path $dataOutput "2026-12-08")
+    $fixture.BriefingPath = Join-Path (Join-Path $dataOutput "2026-12-08") "2026-12-08.md"
+    Assert-RejectedPublication $fixture "An output root inside DATA must be rejected."
+    Assert (-not (Test-Path -LiteralPath (Join-Path $fixture.DataPath "runs/2026-12-08/04-podcast.json"))) "Rejected publication must not record an outcome."
 
     $fixture = New-Fixture "ssml-collision" "persist" $approved
     $collision = [IO.Path]::ChangeExtension($fixture.BriefingPath, "podcast.ssml")

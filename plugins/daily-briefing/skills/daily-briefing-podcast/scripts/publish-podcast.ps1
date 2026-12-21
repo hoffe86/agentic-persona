@@ -94,7 +94,7 @@ try {
                     -ProtectedText (Get-BriefingSsmlProtectedText -CollectPath (Join-Path $runPath "01-collect.json"))
                 $failure = if ($result.Valid) { $null } else { "Model SSML failed validation after $($attempts.Count) attempt(s)." }
             }
-            $outcome.transcript = if ($layout.Explicit) { $transcript } else { "Briefings/$($run.run_id)/$stem.podcast.md" }
+            $outcome.transcript = $transcript
             if ($failure) {
                 $outcome.status = "failed"
                 $outcome.reason = $failure
@@ -102,7 +102,7 @@ try {
             }
             else {
                 Copy-Item -LiteralPath $attempts[-1].FullName -Destination $ssml
-                $outcome.ssml = if ($layout.Explicit) { $ssml } else { "Briefings/$($run.run_id)/$stem.podcast.ssml" }
+                $outcome.ssml = $ssml
             }
             if (-not $failure -and ($run.mode -eq "dry_run" -or $config.mode -ne $run.mode)) {
                 $outcome.status = "dry_run"
@@ -117,7 +117,7 @@ try {
                     & (Join-Path $PSScriptRoot "synthesize.ps1") -SsmlPath $ssml -OutPath $mp3 -SpeechApproved `
                         -TenantId $speech.tenant_id -ResourceId $speech.resource_id -Region $speech.region
                     $outcome.status = "ready"
-                    $outcome.audio = if ($layout.Explicit) { $mp3 } else { "Briefings/$($run.run_id)/$stem.podcast.mp3" }
+                    $outcome.audio = $mp3
                 }
                 catch {
                     # Only the helper's fixed prerequisite reasons are recorded; everything else is a failure.

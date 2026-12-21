@@ -25,13 +25,13 @@
     },
     "local_output_folder": {
       "type": "string",
-      "description": "Absolute local publication root (Windows or macOS). Reports and podcasts go into <folder>/<run_id>/; private state stays in DATA. Omit to use DATA/Briefings. Changing this folder clears the old OneDrive pairing; pair the matching online output folder again. Missing output directories are created at publication time, not by Save.",
+      "description": "Absolute local publication root (Windows or macOS), outside DATA. Required for a Daily Briefing run: reports and podcasts go only into <folder>/<run_id>/ and never into DATA, which holds config, lock, state and temporary run files. Changing this folder clears the old OneDrive pairing; pair the matching online output folder again. Missing output directories are created at publication time, not by Save.",
       "minLength": 1,
       "pattern": "^(?!.*[\\x00-\\x1f\"<>|?*])(?!.*(?:^|[\\\\/])\\.{1,2}(?:[\\\\/]|$))(?:[A-Za-z]:[\\\\/][^:]*|/(?![\\\\/])[^:]*)$"
     },
     "onedrive_web_folder": {
       "type": "string",
-      "description": "Canonical HTTPS web URL matching local_output_folder; links append /<run_id>/<file>. When local_output_folder is omitted, the legacy base still matches DATA and links append /Briefings/<run_id>/<file>. Canvas resolves this read-only after explicit correspondence confirmation. Stored URLs do not prove sync or access. Omit for local links (local links block Teams delivery).",
+      "description": "Canonical HTTPS web URL matching local_output_folder; links append /<run_id>/<file>. Canvas resolves this read-only after explicit correspondence confirmation. Stored URLs do not prove sync or access. Omit for local links (local links block Teams delivery).",
       "format": "uri",
       "pattern": "^https://[^\\s]+$"
     },

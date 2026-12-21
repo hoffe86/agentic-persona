@@ -141,8 +141,8 @@ npm --prefix plugins\daily-briefing\extensions\daily-briefing-config run build
   edits the draft, the canvas rejects the old confirmation.
 - **OneDrive folder section:** a dedicated subsection in **Overview** holds the
   editable local output folder, read-only web URL and folder IDs,
-  **Remove OneDrive link** and **Choose online folder…**. Output is independent of private DATA. An unset
-  output folder keeps `DATA/Briefings` and the legacy DATA web mapping.
+  **Remove OneDrive link** and **Choose online folder…**. Output is independent of private DATA. A run
+  requires the output folder; reports never fall back to DATA.
   Changing the output root clears the old web binding in the draft; the matching
   online output root needs a new pairing. Save creates no output directories;
   it writes only a missing DATA folder, the approved configuration and its backup.

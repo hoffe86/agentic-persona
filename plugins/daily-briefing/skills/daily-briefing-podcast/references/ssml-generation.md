@@ -86,7 +86,7 @@ Speech request, and `synthesize.ps1` checks the structure again.
 
 Use the actual Markdown briefing's `$stem` (including `.dry-run` or rerun
 suffix) and `$publication`, the absolute folder from `prepare-publication.ps1`:
-`config.local_output_folder/<run_id>/` or, when omitted, `DATA/Briefings/<run_id>/`.
+`config.local_output_folder/<run_id>/`.
 The report phase prepares it. DATA must already exist. Keep attempts and
 private records in `DATA/runs/<run_id>/`.
 
@@ -110,8 +110,8 @@ outputs. It reads the run and config, accepts only attempt 1 or attempt 2
 after attempt 1, and rechecks the guardrail. Missing, extra or invalid attempts
 record `failed` with available codes in `ssml_errors`. The wrapper publishes
 valid SSML, synthesizes only when approved and not a dry run, and writes
-`DATA/runs/<run_id>/04-podcast.json`. Output paths are absolute with a configured
-root, otherwise DATA-relative `Briefings/<run_id>/<stem>.podcast.*`. Phase 4
+`DATA/runs/<run_id>/04-podcast.json`. Output paths are absolute paths in the
+`local_output_folder` run folder. Phase 4
 reports missing execution permission as `blocked`; never bypass the host.
 
 ## Standalone
