@@ -1,13 +1,15 @@
 """Offline publication paths. Requires the runner's existing PowerShell."""
 
+import ctypes
 import os
 import json
 from pathlib import Path
+import stat
 import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, Mock, patch
 import sys
 
 
@@ -17,6 +19,7 @@ PREPARE = SCRIPTS / "prepare-publication.ps1"
 RESOLVE = SCRIPTS / "resolve-data.ps1"
 PODCAST = PLUGIN / "skills/daily-briefing-podcast/scripts/publish-podcast.ps1"
 RUN = "2026-12-08"
+LIVE_CLOUD_PLACEHOLDER = os.environ.get("DAILY_BRIEFING_TEST_CLOUD_PLACEHOLDER")
 sys.path.insert(0, str(SCRIPTS))
 import cloud_placeholder  # noqa: E402
 
@@ -24,34 +27,104 @@ import cloud_placeholder  # noqa: E402
 def synthetic_data(temp):
     """Return an existing DATA folder whose config publishes to a sibling output root."""
     root = Path(temp).resolve()
-    data, output = root / "DATA", root / "Output"
+    data, output = root / "DATA", root / "Sync" / "Output"
     data.mkdir()
+    output.parent.mkdir()
     (data / "config.json").write_text(json.dumps({"local_output_folder": str(output)}), encoding="utf-8")
     return data, output
 
 
 class CloudPlaceholderTests(unittest.TestCase):
+    path = r"C:\Sync"
+
+    def native_query(self, tag, attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT, handle=123):
+        def find(_, pointer):
+            data = ctypes.cast(pointer, ctypes.POINTER(cloud_placeholder._FindData)).contents
+            data.dwFileAttributes = attributes
+            data.dwReserved0 = tag
+            return handle
+
+        return SimpleNamespace(FindFirstFileW=Mock(side_effect=find),
+                               FindClose=Mock(return_value=True),
+                               RtlSetThreadPlaceholderCompatibilityMode=Mock(return_value=1))
+
+    def inspect(self, native, path=path, platform="win32"):
+        with patch.object(cloud_placeholder.sys, "platform", platform), patch.object(
+                cloud_placeholder.ctypes, "WinDLL", return_value=native, create=True):
+            return cloud_placeholder.is_cloud_placeholder(path)
+
     def test_cloud_tag_family_is_not_treated_as_a_redirect(self):
         for variant in range(16):
-            with self.subTest(variant=variant), patch.object(
-                    cloud_placeholder.os, "lstat",
-                    return_value=SimpleNamespace(st_reparse_tag=0x9000001A | (variant << 12))):
-                self.assertTrue(cloud_placeholder.is_cloud_placeholder("synthetic"))
+            with self.subTest(variant=variant):
+                native = self.native_query(0x9000001A | (variant << 12))
+                self.assertTrue(self.inspect(native))
+                native.FindClose.assert_called_once_with(123)
+
+    def test_cloud_7_is_accepted_in_both_availability_states(self):
+        for availability in (0, stat.FILE_ATTRIBUTE_OFFLINE | 0x00400000):
+            with self.subTest(availability=availability):
+                attrs = stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DIRECTORY | availability
+                native = self.native_query(0x9000701A, attrs)
+
+                def find_exposed(path, pointer):
+                    native.RtlSetThreadPlaceholderCompatibilityMode.assert_called_once_with(2)
+                    self.assertEqual(path, self.path)
+                    data = ctypes.cast(pointer, ctypes.POINTER(cloud_placeholder._FindData)).contents
+                    data.dwFileAttributes = attrs
+                    data.dwReserved0 = 0x9000701A
+                    return 123
+
+                native.FindFirstFileW.side_effect = find_exposed
+                self.assertTrue(self.inspect(native, "C:\\Sync\\"))
+                self.assertEqual(native.RtlSetThreadPlaceholderCompatibilityMode.call_args_list,
+                                 [call(2), call(1)])
 
     def test_links_junctions_and_unknown_tags_are_not_allowed(self):
         for tag in (0xA000000C, 0xA0000003, 0x8000001B, 0, 0xB000001A):
-            with self.subTest(tag=tag), patch.object(
-                    cloud_placeholder.os, "lstat",
-                    return_value=SimpleNamespace(st_reparse_tag=tag)):
-                self.assertFalse(cloud_placeholder.is_cloud_placeholder("synthetic"))
+            with self.subTest(tag=tag):
+                native = self.native_query(tag)
+                self.assertFalse(self.inspect(native))
+                native.FindClose.assert_called_once_with(123)
 
     def test_unreadable_metadata_is_not_allowed(self):
-        with patch.object(cloud_placeholder.os, "lstat", side_effect=OSError):
-            self.assertFalse(cloud_placeholder.is_cloud_placeholder("synthetic"))
+        native = self.native_query(0x9000701A, handle=ctypes.c_void_p(-1).value)
+        self.assertFalse(self.inspect(native))
+        native.FindClose.assert_not_called()
+        self.assertEqual(native.RtlSetThreadPlaceholderCompatibilityMode.call_args_list,
+                         [call(2), call(1)])
+
+    def test_metadata_is_not_trusted_when_placeholders_cannot_be_exposed(self):
+        native = self.native_query(0x9000701A)
+        native.RtlSetThreadPlaceholderCompatibilityMode.return_value = -1
+        self.assertFalse(self.inspect(native))
+        native.FindFirstFileW.assert_not_called()
+
+    def test_close_failure_rejects_placeholder_but_restores_mode(self):
+        native = self.native_query(0x9000701A)
+        native.FindClose.return_value = False
+        self.assertFalse(self.inspect(native))
+        self.assertEqual(native.RtlSetThreadPlaceholderCompatibilityMode.call_args_list,
+                         [call(2), call(1)])
+
+    def test_restore_failure_rejects_placeholder(self):
+        native = self.native_query(0x9000701A)
+        native.RtlSetThreadPlaceholderCompatibilityMode.side_effect = (1, -1)
+        self.assertFalse(self.inspect(native))
+        native.FindClose.assert_called_once_with(123)
+
+    def test_tag_without_reparse_attribute_is_not_used(self):
+        self.assertFalse(self.inspect(self.native_query(0x9000701A, stat.FILE_ATTRIBUTE_DIRECTORY)))
+
+    def test_wildcards_are_not_sent_to_the_native_lookup(self):
+        native = self.native_query(0x9000701A)
+        self.assertFalse(self.inspect(native, r"C:\Sync*"))
+        native.FindFirstFileW.assert_not_called()
 
     def test_non_windows_metadata_is_not_a_cloud_tag(self):
-        with patch.object(cloud_placeholder.os, "lstat", return_value=SimpleNamespace()):
-            self.assertFalse(cloud_placeholder.is_cloud_placeholder("synthetic"))
+        with patch.object(cloud_placeholder.sys, "platform", "darwin"), patch.object(
+                cloud_placeholder.ctypes, "WinDLL", create=True) as load_library:
+            self.assertFalse(cloud_placeholder.is_cloud_placeholder("/Library/CloudStorage/Sync"))
+            load_library.assert_not_called()
 
     def test_cli_rejects_an_ordinary_local_directory(self):
         result = subprocess.run(
@@ -61,6 +134,24 @@ class CloudPlaceholderTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stdout + result.stderr, "")
 
+    @unittest.skipUnless(os.name == "nt" and LIVE_CLOUD_PLACEHOLDER,
+                         "requires DAILY_BRIEFING_TEST_CLOUD_PLACEHOLDER on Windows")
+    def test_cli_accepts_a_real_cloud_placeholder_without_changing_attributes(self):
+        result = subprocess.run(
+            ["pwsh", "-NoProfile", "-Command",
+             "$ErrorActionPreference = 'Stop'; "
+             "$path = $env:DAILY_BRIEFING_TEST_CLOUD_PLACEHOLDER; "
+             "$before = (Get-Item -LiteralPath $path -Force).Attributes; "
+             "& $env:TEST_PYTHON -B $env:TEST_CLOUD_HELPER $path; "
+             "if ($LASTEXITCODE -ne 0) { throw 'Cloud Files placeholder rejected' }; "
+             "$after = (Get-Item -LiteralPath $path -Force).Attributes; "
+             "if ($before -ne $after) { throw 'Placeholder attributes changed' }"],
+            env={**os.environ, "TEST_PYTHON": sys.executable,
+                 "TEST_CLOUD_HELPER": str(SCRIPTS / "cloud_placeholder.py")},
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     @unittest.skipUnless(os.name == "nt", "Windows Cloud Files metadata branch")
     def test_powershell_uses_cloud_tag_check_before_creating_folders(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -68,13 +159,15 @@ class CloudPlaceholderTests(unittest.TestCase):
             result = subprocess.run(
                 ["pwsh", "-NoProfile", "-Command",
                  "function Get-Item { [CmdletBinding()]param([string]$LiteralPath,[switch]$Force); "
-                 "if ($LiteralPath -eq $env:TEST_DATA) { "
+                 "if ($LiteralPath -eq $env:TEST_SYNC) { "
                  "[pscustomobject]@{ Attributes = [IO.FileAttributes]::ReparsePoint; LinkType = $null } "
                  "} else { Microsoft.PowerShell.Management\\Get-Item @PSBoundParameters } }; "
-                 "function python { $global:checks++; $global:LASTEXITCODE = 0 }; "
+                 "function python { if ($args[-1] -cne $env:TEST_SYNC) { throw 'Wrong ancestor' }; "
+                 "$global:checks++; $global:LASTEXITCODE = 0 }; "
                  "$global:checks = 0; & $env:TEST_PREPARE -DataPath $env:TEST_DATA -RunId '2026-12-08'; "
                  "if ($global:checks -eq 0) { throw 'Cloud tag was not checked' }"],
-                env={**os.environ, "TEST_DATA": str(data), "TEST_PREPARE": str(PREPARE)},
+                env={**os.environ, "TEST_DATA": str(data), "TEST_SYNC": str(output.parent),
+                     "TEST_PREPARE": str(PREPARE)},
                 capture_output=True, text=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -87,15 +180,18 @@ class CloudPlaceholderTests(unittest.TestCase):
             result = subprocess.run(
                 ["pwsh", "-NoProfile", "-Command",
                  "function Get-Item { [CmdletBinding()]param([string]$LiteralPath,[switch]$Force); "
-                 "if ($LiteralPath -eq $env:TEST_DATA) { "
+                 "if ($LiteralPath -eq $env:TEST_SYNC) { "
                  "[pscustomobject]@{ Attributes = [IO.FileAttributes]::ReparsePoint; LinkType = $null } "
                  "} else { Microsoft.PowerShell.Management\\Get-Item @PSBoundParameters } }; "
-                 "function python { $global:LASTEXITCODE = 1 }; "
+                 "function python { if ($args[-1] -cne $env:TEST_SYNC) { throw 'Wrong ancestor' }; "
+                 "$global:LASTEXITCODE = 1 }; "
                  "& $env:TEST_PREPARE -DataPath $env:TEST_DATA -RunId '2026-12-08'"],
-                env={**os.environ, "TEST_DATA": str(data), "TEST_PREPARE": str(PREPARE)},
+                env={**os.environ, "TEST_DATA": str(data), "TEST_SYNC": str(output.parent),
+                     "TEST_PREPARE": str(PREPARE)},
                 capture_output=True, text=True,
             )
             self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Unsupported or redirected publication path.", result.stderr)
             self.assertFalse(output.exists())
 
 
