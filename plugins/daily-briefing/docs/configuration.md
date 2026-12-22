@@ -134,8 +134,12 @@ API; it holds the shared operation slot until it settles.
 
 Use the web URL of the `local_output_folder` output root, never of DATA.
 DATA must already exist. Publication creates the configured output root and
-its `<run_id>/` directory without moving existing files or configuring sync. Redirected ancestors
-(symlinks/junctions) are rejected; use the actual path on Windows and macOS.
+its `<run_id>/` directory without moving existing files or configuring sync.
+Use the actual local sync path, including the File Provider directory on macOS,
+not a symlink or junction. Publication checks every ancestor. On Windows it
+accepts Cloud Files placeholders, whether online-only or locally available,
+using native metadata without downloading content. It rejects other reparse
+points and paths it cannot inspect reliably.
 Local existence never proves OneDrive sync or online access.
 Use a base without a trailing slash as a recommendation: the prompt specifies
 literal suffix construction, not slash trimming or URL encoding. A web link
